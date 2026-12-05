@@ -305,8 +305,9 @@ public final class SpawnSearch {
         int wet = 0;
         for (int lx = 0; lx < 16; lx++) {
             for (int lz = 0; lz < 16; lz++) {
-                // A column whose surface is above its solid floor has water (or other fluid) on top
-                int top = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, lx, lz);
+                // MOTION_BLOCKING counts solids and fluids, OCEAN_FLOOR only solids: a column where the first is
+                // higher has water (or another fluid) on top. WORLD_SURFACE would also count grass and flowers.
+                int top = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING, lx, lz);
                 int floor = chunk.getHeight(Heightmap.Types.OCEAN_FLOOR, lx, lz);
                 if (top > floor) wet++;
             }

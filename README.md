@@ -230,6 +230,25 @@ context objects in the `api` package.
   first night. Cold Sweat's "Inhospitable" advancement can still appear a few seconds after joining even in a warm
   spot; it does not mean the spawn is cold.
 
+- **TerraFirmaCraft 3.x (1.20.1):** TFC's own "average temperature" (F3 screen) is the sea level value there; the
+  temperature you actually feel is lower on high ground. Terra Natalis, `/terranatalis info` and
+  `/terranatalis climate` always use the average at your height, on both versions.
+
+## Tested
+
+1.0.0, in dev clients:
+
+| Version | What | Result |
+|---|---|---|
+| 1.21.1, TFC 4.2.16, TerraFormaRoma world preset | All six options, button and commands | Latium 136 75 5000 (16.3 °C), Aethiopia 1016 65 7048 (22.4 °C), Aegyptus -5752 76 11399 (20.4 °C, desert), Germania -1016 70 -136 (2.7 °C), Thule 2312 90 -5496 (-15.0 °C), Fortuna left to TFC. Searches take 1 to 10 seconds. |
+| 1.21.1, with Cold Sweat 2.4.5 and TFC Cold Sweat | Latium's first night | World temperature 68.8 °F, inside the habitable 41 to 100 °F. |
+| 1.21.1, KubeJS 2101.7.2 | Every event and the binding | A script option shows on the button; selectOption, checkSpot (reject), spawnChosen (move) and the binding all work. |
+| 1.20.1, TFC 3.2.30, default preset | Button, Latium, Thule, Fortuna, commands | Thule -4600 85 -5880 (-13.2 °C); Fortuna recorded TFC's own spawn. |
+| 1.20.1, KubeJS 2001.6.5 | Every event and the binding | Same script as 1.21.1, same results. |
+| Both, without KubeJS | Loading, GameTests | Loads on a dedicated server (GameTest server) and in the client; 9 of 9 GameTests pass. |
+
+Not tested: a real dedicated server with players joining.
+
 ## Building from source
 
 - `1.21.1` branch: Java 21. `gradlew build` puts the jar in `build/libs`.

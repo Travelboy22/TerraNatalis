@@ -115,9 +115,10 @@ public final class NatalisCommands {
         return 1;
     }
 
-    private static Component coords(int x, Integer y, int z) {
-        String text = y == null ? x + " ~ " + z : x + " " + y + " " + z;
-        String tp = "/tp @s " + x + " " + (y == null ? "~" : String.valueOf(y)) + " " + z;
+    /** Green, underlined coordinates; clicking puts a /tp command in the chat box. */
+    private static Component coords(int x, int y, int z) {
+        String text = x + " " + y + " " + z;
+        String tp = "/tp @s " + text;
         return Component.literal(text).withStyle(s -> s.withColor(ChatFormatting.GREEN).withUnderlined(true)
             .withClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, tp))
             .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal(tp))));
