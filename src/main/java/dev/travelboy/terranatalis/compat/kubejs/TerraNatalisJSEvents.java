@@ -3,7 +3,7 @@ package dev.travelboy.terranatalis.compat.kubejs;
 import dev.latvian.mods.kubejs.event.EventGroup;
 import dev.latvian.mods.kubejs.event.EventHandler;
 
-/** The {@code TerraNatalisEvents} script events (KubeJS 2101). */
+/** The {@code TerraNatalisEvents} script events (KubeJS 2001). */
 public interface TerraNatalisJSEvents {
     EventGroup GROUP = EventGroup.of("TerraNatalisEvents");
 

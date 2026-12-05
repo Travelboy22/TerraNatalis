@@ -24,7 +24,7 @@ import com.google.gson.JsonParser;
 import dev.travelboy.terranatalis.TerraNatalis;
 import dev.travelboy.terranatalis.api.OptionsEditor;
 import dev.travelboy.terranatalis.spawn.NatalisHooks;
-import net.neoforged.fml.loading.FMLPaths;
+import net.minecraftforge.fml.loading.FMLPaths;
 
 /**
  * The spawn options and search settings, read from {@code config/terranatalis-spawn-options.json}.

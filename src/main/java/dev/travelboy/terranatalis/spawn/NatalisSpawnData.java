@@ -3,7 +3,6 @@ package dev.travelboy.terranatalis.spawn;
 import org.jetbrains.annotations.Nullable;
 
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtUtils;
 import net.minecraft.server.level.ServerLevel;
@@ -23,22 +22,21 @@ public final class NatalisSpawnData extends SavedData {
     public float averageTemp, rainfall;
 
     public static NatalisSpawnData get(ServerLevel overworld) {
-        return overworld.getDataStorage().computeIfAbsent(
-            new SavedData.Factory<>(NatalisSpawnData::new, NatalisSpawnData::load, null), NAME);
+        return overworld.getDataStorage().computeIfAbsent(NatalisSpawnData::load, NatalisSpawnData::new, NAME);
     }
 
-    private static NatalisSpawnData load(CompoundTag tag, HolderLookup.Provider registries) {
+    private static NatalisSpawnData load(CompoundTag tag) {
         NatalisSpawnData d = new NatalisSpawnData();
         d.optionId = tag.getString("option");
         d.outcome = tag.getString("outcome");
-        d.pos = NbtUtils.readBlockPos(tag, "pos").orElse(null);
+        d.pos = tag.contains("pos") ? NbtUtils.readBlockPos(tag.getCompound("pos")) : null;
         d.averageTemp = tag.getFloat("average_temperature");
         d.rainfall = tag.getFloat("rainfall");
         return d;
     }
 
     @Override
-    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+    public CompoundTag save(CompoundTag tag) {
         tag.putString("option", optionId);
         tag.putString("outcome", outcome);
         if (pos != null) tag.put("pos", NbtUtils.writeBlockPos(pos));

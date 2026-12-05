@@ -1,19 +1,18 @@
 package dev.travelboy.terranatalis.compat.kubejs;
 
-import dev.latvian.mods.kubejs.event.EventGroupRegistry;
-import dev.latvian.mods.kubejs.plugin.KubeJSPlugin;
-import dev.latvian.mods.kubejs.script.BindingRegistry;
+import dev.latvian.mods.kubejs.KubeJSPlugin;
+import dev.latvian.mods.kubejs.script.BindingsEvent;
 import dev.travelboy.terranatalis.api.TerraNatalisAPI;
 
 /**
- * KubeJS integration (KubeJS 2101), loaded by KubeJS through {@code kubejs.plugins.txt} and only when KubeJS is
+ * KubeJS integration (KubeJS 2001), loaded by KubeJS through {@code kubejs.plugins.txt} and only when KubeJS is
  * installed: nothing else in the mod refers to these classes.
  * <ul>
  *   <li>Events in {@code TerraNatalisEvents}: modifyOptions (startup), selectOption, checkSpot and spawnChosen (server).</li>
  *   <li>Binding {@code TerraNatalis}: the static methods of {@link TerraNatalisAPI} (options, climate lookups).</li>
  * </ul>
  */
-public class TerraNatalisKubeJSPlugin implements KubeJSPlugin {
+public class TerraNatalisKubeJSPlugin extends KubeJSPlugin {
     private static boolean listenerRegistered;
 
     @Override
@@ -25,12 +24,12 @@ public class TerraNatalisKubeJSPlugin implements KubeJSPlugin {
     }
 
     @Override
-    public void registerEvents(EventGroupRegistry registry) {
-        registry.register(TerraNatalisJSEvents.GROUP);
+    public void registerEvents() {
+        TerraNatalisJSEvents.GROUP.register();
     }
 
     @Override
-    public void registerBindings(BindingRegistry bindings) {
-        bindings.add("TerraNatalis", TerraNatalisAPI.class);
+    public void registerBindings(BindingsEvent event) {
+        event.add("TerraNatalis", TerraNatalisAPI.class);
     }
 }

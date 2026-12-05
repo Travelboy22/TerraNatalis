@@ -1,12 +1,12 @@
 package dev.travelboy.terranatalis.compat.kubejs;
 
-import dev.latvian.mods.kubejs.level.KubeLevelEvent;
+import dev.latvian.mods.kubejs.level.LevelEventJS;
 import dev.travelboy.terranatalis.api.SpawnChosenContext;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 
 /** {@code TerraNatalisEvents.spawnChosen(event => { ... })}: the new world's spawn, after it was placed. */
-public class SpawnChosenKubeEvent implements KubeLevelEvent {
+public class SpawnChosenKubeEvent extends LevelEventJS {
     private final SpawnChosenContext context;
 
     public SpawnChosenKubeEvent(SpawnChosenContext context) {

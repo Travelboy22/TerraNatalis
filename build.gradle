@@ -1,13 +1,13 @@
 plugins {
     id 'java-library'
-    id 'net.neoforged.moddev' version '2.0.149'
+    id 'net.neoforged.moddev.legacyforge' version '2.0.149'
 }
 
 version = "${mod_version}+${minecraft_version}"
 group = 'dev.travelboy.terranatalis'
 base.archivesName = mod_id
 
-java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 
 sourceSets {
     // Dev-only GameTests (runGameTestServer); never part of the mod jar.
@@ -17,35 +17,8 @@ sourceSets {
     }
 }
 
-repositories {
-    // TerraFirmaCraft, Patchouli, KubeJS and Rhino (optional, compile-only) and (dev only) Cold Sweat
-    exclusiveContent {
-        forRepository { maven { name = 'Modrinth'; url = 'https://api.modrinth.com/maven' } }
-        filter { includeGroup 'maven.modrinth' }
-    }
-}
-
-dependencies {
-    // TerraFirmaCraft: required. The spawn search reads its climate and biome layers.
-    implementation "maven.modrinth:terrafirmacraft:${tfc_version}"
-    runtimeOnly "maven.modrinth:patchouli:${patchouli_version}"
-    // KubeJS: optional. Only the plugin in compat/kubejs uses it, and KubeJS loads that plugin itself.
-    compileOnly "maven.modrinth:kubejs:${kubejs_version}"
-    compileOnly "maven.modrinth:rhino:${rhino_version}"
-    // Dev runs with KubeJS: gradlew runClient -PwithKubeJS
-    if (project.hasProperty('withKubeJS')) {
-        runtimeOnly "maven.modrinth:kubejs:${kubejs_version}"
-        runtimeOnly "maven.modrinth:rhino:${rhino_version}"
-    }
-    // Cold Sweat and its TFC bridge in the dev runs, for the night survival check (-PnoColdSweat leaves them out)
-    if (!project.hasProperty('noColdSweat')) {
-        runtimeOnly "maven.modrinth:cold-sweat:${coldsweat_version}"
-        runtimeOnly "maven.modrinth:tfc-cold-sweat:${tfc_coldsweat_version}"
-    }
-}
-
-neoForge {
-    version = project.neo_version
+legacyForge {
+    version = project.forge_version
     addModdingDependenciesTo sourceSets.gametest
 
     runs {
@@ -54,7 +27,7 @@ neoForge {
         gameTestServer {
             type = 'gameTestServer'
             sourceSet = sourceSets.gametest
-            systemProperty 'neoforge.enabledGameTestNamespaces', 'terranatalis'
+            systemProperty 'forge.enabledGameTestNamespaces', 'terranatalis'
         }
         configureEach { logLevel = org.slf4j.event.Level.INFO }
     }
@@ -67,10 +40,53 @@ neoForge {
     }
 }
 
+mixin {
+    add sourceSets.main, "${mod_id}.refmap.json"
+    config "${mod_id}.mixins.json"
+}
+
+repositories {
+    // Patchouli (TFC needs it at runtime)
+    maven {
+        name = 'BlameJared'
+        url = 'https://maven.blamejared.com/'
+        content { includeGroup 'vazkii.patchouli' }
+    }
+    // TerraFirmaCraft, KubeJS, Rhino and Architectury
+    exclusiveContent {
+        forRepository { maven { name = 'Modrinth'; url = 'https://api.modrinth.com/maven' } }
+        filter { includeGroup 'maven.modrinth' }
+    }
+}
+
+dependencies {
+    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
+    // mod* configurations remap the SRG-named jars to the dev mappings
+    // TerraFirmaCraft: required. The spawn search reads its climate and biome layers.
+    modImplementation "maven.modrinth:terrafirmacraft:${tfc_version}"
+    modRuntimeOnly "vazkii.patchouli:Patchouli:${patchouli_version}"
+    // KubeJS: optional. Only the plugin in compat/kubejs uses it, and KubeJS loads that plugin itself.
+    modCompileOnly "maven.modrinth:kubejs:${kubejs_version}"
+    modCompileOnly "maven.modrinth:rhino:${rhino_version}"
+    modCompileOnly "maven.modrinth:architectury-api:${architectury_version}"
+    // Dev runs with KubeJS: gradlew runClient -PwithKubeJS
+    if (project.hasProperty('withKubeJS')) {
+        modRuntimeOnly "maven.modrinth:kubejs:${kubejs_version}"
+        modRuntimeOnly "maven.modrinth:rhino:${rhino_version}"
+        modRuntimeOnly "maven.modrinth:architectury-api:${architectury_version}"
+    }
+}
+
+jar {
+    manifest {
+        attributes('Implementation-Version': project.version, 'MixinConfigs': "${mod_id}.mixins.json")
+    }
+}
+
 tasks.named('processResources', ProcessResources).configure {
     def props = [mod_version: mod_version]
     inputs.properties props
-    filesMatching('META-INF/neoforge.mods.toml') { expand props }
+    filesMatching('META-INF/mods.toml') { expand props }
 }
 
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }

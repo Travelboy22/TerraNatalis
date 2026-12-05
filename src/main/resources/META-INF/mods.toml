@@ -1,5 +1,5 @@
 modLoader="javafml"
-loaderVersion="[4,)"
+loaderVersion="[47,)"
 license="MIT"
 
 [[mods]]
@@ -9,34 +9,31 @@ displayName="Terra Natalis"
 authors="Travelboy22"
 description='''Choose where your TerraFirmaCraft world begins. A Spawn button on the Create World screen picks a starting climate, from mild Latium to frozen Thule, and the world spawn is placed on land whose yearly temperature and rainfall fit it. Options and climate ranges live in config/terranatalis-spawn-options.json.'''
 
-[[mixins]]
-config="terranatalis.mixins.json"
-
 [[dependencies.terranatalis]]
-modId="neoforge"
-type="required"
-versionRange="[21.1.0,)"
+modId="forge"
+mandatory=true
+versionRange="[47,)"
 ordering="NONE"
 side="BOTH"
 
 [[dependencies.terranatalis]]
 modId="minecraft"
-type="required"
-versionRange="[1.21.1]"
+mandatory=true
+versionRange="[1.20.1,1.20.2)"
 ordering="NONE"
 side="BOTH"
 
 [[dependencies.terranatalis]]
 modId="tfc"
-type="required"
-versionRange="[4.2.16,)"
+mandatory=true
+versionRange="[3.2.0,)"
 ordering="AFTER"
 side="BOTH"
 
 # Optional: scripts can change the options and react to the spawn choice (compat/kubejs)
 [[dependencies.terranatalis]]
 modId="kubejs"
-type="optional"
-versionRange="[2101.7.0,)"
+mandatory=false
+versionRange="[2001.6.0,)"
 ordering="NONE"
 side="BOTH"

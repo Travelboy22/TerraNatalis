@@ -5,7 +5,7 @@ import java.util.Map;
 
 import org.jetbrains.annotations.Nullable;
 
-import dev.latvian.mods.kubejs.event.KubeStartupEvent;
+import dev.latvian.mods.kubejs.event.StartupEventJS;
 import dev.travelboy.terranatalis.api.OptionsEditor;
 
 /**
@@ -18,7 +18,7 @@ import dev.travelboy.terranatalis.api.OptionsEditor;
  * event.set('search_radius', 12000)
  * </pre>
  */
-public class ModifyOptionsKubeEvent implements KubeStartupEvent {
+public class ModifyOptionsKubeEvent extends StartupEventJS {
     private final OptionsEditor editor;
 
     public ModifyOptionsKubeEvent(OptionsEditor editor) {

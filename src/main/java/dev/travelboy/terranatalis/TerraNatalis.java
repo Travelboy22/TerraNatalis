@@ -5,7 +5,7 @@ import org.slf4j.Logger;
 import com.mojang.logging.LogUtils;
 
 import dev.travelboy.terranatalis.config.NatalisConfig;
-import net.neoforged.fml.common.Mod;
+import net.minecraftforge.fml.common.Mod;
 
 /**
  * Terra Natalis: pick the climate a TerraFirmaCraft world starts in.

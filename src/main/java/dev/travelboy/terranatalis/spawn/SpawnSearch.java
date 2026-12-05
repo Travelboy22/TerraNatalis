@@ -13,11 +13,11 @@ import dev.travelboy.terranatalis.TerraNatalis;
 import dev.travelboy.terranatalis.api.SpotCheckContext;
 import dev.travelboy.terranatalis.config.NatalisConfig;
 import dev.travelboy.terranatalis.config.SpawnOption;
-import net.dries007.tfc.util.Helpers;
+import net.dries007.tfc.util.climate.OverworldClimateModel;
 import net.dries007.tfc.world.ChunkGeneratorExtension;
 import net.dries007.tfc.world.biome.BiomeSourceExtension;
 import net.dries007.tfc.world.chunkdata.ChunkData;
-import net.dries007.tfc.world.chunkdata.ChunkDataGenerator;
+import net.dries007.tfc.world.chunkdata.ChunkDataProvider;
 import net.dries007.tfc.world.settings.Settings;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -50,8 +50,9 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  * The temperature that counts is the yearly average at the spawn's height: TFC lowers it with elevation, so a column
  * in a temperate region can still be cold on a hill.
  * <p>
- * TFC 4.x (1.21.1) API: {@code ChunkDataGenerator.createAndGenerate}, {@code ChunkData.getAverageSeaLevelTemp} and
- * {@code Helpers.adjustAverageTemperatureByElevation}. The 1.20.1 branch uses TFC 3.x's equivalents.
+ * TFC 3.x (1.20.1) API: {@code ChunkDataProvider.createAndGeneratePartial}, {@code ChunkData.getAverageTemp} (the sea
+ * level value) and {@code OverworldClimateModel.getAdjustedAverageTempByElevation}. The 1.21.1 branch uses TFC 4.x's
+ * equivalents ({@code ChunkDataGenerator.createAndGenerate}, {@code getAverageSeaLevelTemp}, {@code Helpers.adjustAverageTemperatureByElevation}).
  */
 public final class SpawnSearch {
 
@@ -60,7 +61,7 @@ public final class SpawnSearch {
 
     private final ChunkGeneratorExtension generator;
     private final BiomeSourceExtension biomes;
-    private final ChunkDataGenerator chunkData;
+    private final ChunkDataProvider chunkData;
     /** Partial chunk data by chunk; neighbouring samples and the edge margin checks often share a chunk. */
     private final Map<Long, ChunkData> cache = new LinkedHashMap<>(256, 0.75f, true) {
         @Override
@@ -72,7 +73,7 @@ public final class SpawnSearch {
     private SpawnSearch(ChunkGeneratorExtension generator, BiomeSourceExtension biomes) {
         this.generator = generator;
         this.biomes = biomes;
-        this.chunkData = generator.chunkDataGenerator();
+        this.chunkData = generator.chunkDataProvider();
     }
 
     /** A search for this level, if it uses TFC's overworld generator. */
@@ -100,8 +101,8 @@ public final class SpawnSearch {
     /** Yearly average sea level temperature and yearly rainfall at a column. No chunk is generated. */
     public Climate climateAt(int x, int z) {
         ChunkPos cp = new ChunkPos(x >> 4, z >> 4);
-        ChunkData data = cache.computeIfAbsent(cp.toLong(), k -> chunkData.createAndGenerate(cp));
-        return new Climate(data.getAverageSeaLevelTemp(x, z), data.getAverageRainfall(x, z));
+        ChunkData data = cache.computeIfAbsent(cp.toLong(), k -> chunkData.createAndGeneratePartial(cp));
+        return new Climate(data.getAverageTemp(x, z), data.getRainfall(x, z));
     }
 
     /** TFC's own rule for spawnable land (no oceans, lakes, mountains or shores). The biome layer works in quart coordinates. */
@@ -116,7 +117,7 @@ public final class SpawnSearch {
 
     /** The yearly average at a height, from the sea level value (TFC: about 1.6 C cooler per 10 blocks up). */
     public static float averageTempAtHeight(float seaLevelTemp, int y) {
-        return Helpers.adjustAverageTemperatureByElevation(y, seaLevelTemp, SEA_LEVEL);
+        return OverworldClimateModel.getAdjustedAverageTempByElevation(y, seaLevelTemp);
     }
 
     public int centerX(SpawnOption option) {
@@ -305,8 +306,9 @@ public final class SpawnSearch {
         int wet = 0;
         for (int lx = 0; lx < 16; lx++) {
             for (int lz = 0; lz < 16; lz++) {
-                // A column whose surface is above its solid floor has water (or other fluid) on top
-                int top = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, lx, lz);
+                // MOTION_BLOCKING counts solids and fluids, OCEAN_FLOOR only solids: a column where the first is
+                // higher has water (or another fluid) on top. WORLD_SURFACE would also count grass and flowers.
+                int top = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING, lx, lz);
                 int floor = chunk.getHeight(Heightmap.Types.OCEAN_FLOOR, lx, lz);
                 if (top > floor) wet++;
             }

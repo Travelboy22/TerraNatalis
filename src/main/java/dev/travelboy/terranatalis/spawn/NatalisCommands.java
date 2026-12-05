@@ -62,9 +62,12 @@ public final class NatalisCommands {
         CommandSourceStack src = ctx.getSource();
         ServerLevel level = src.getLevel();
         BlockPos pos = BlockPos.containing(src.getPosition());
-        float avg = Climate.getAverageTemperature(level, pos);
-        float now = Climate.getInstantTemperature(level, pos);
-        float rain = Climate.getAverageRainfall(level, pos);
+        // TFC 3.x's own yearly average is the sea level value; the current temperature is lowered with height.
+        // Show the average at this height, as the spawn search uses it (TFC's value where the generator is not TFC's).
+        float avgAtHeight = dev.travelboy.terranatalis.api.TerraNatalisAPI.getAverageTemperature(level, pos.getX(), pos.getY(), pos.getZ());
+        float avg = Float.isNaN(avgAtHeight) ? Climate.getAverageTemperature(level, pos) : avgAtHeight;
+        float now = Climate.getTemperature(level, pos);
+        float rain = Climate.getRainfall(level, pos);
         src.sendSuccess(() -> Component.translatable("terranatalis.command.climate",
             coords(pos.getX(), pos.getY(), pos.getZ()), fmt(avg), fmt(now), fmt0(rain)), false);
         return 1;
@@ -115,9 +118,10 @@ public final class NatalisCommands {
         return 1;
     }
 
-    private static Component coords(int x, Integer y, int z) {
-        String text = y == null ? x + " ~ " + z : x + " " + y + " " + z;
-        String tp = "/tp @s " + x + " " + (y == null ? "~" : String.valueOf(y)) + " " + z;
+    /** Green, underlined coordinates; clicking puts a /tp command in the chat box. */
+    private static Component coords(int x, int y, int z) {
+        String text = x + " " + y + " " + z;
+        String tp = "/tp @s " + text;
         return Component.literal(text).withStyle(s -> s.withColor(ChatFormatting.GREEN).withUnderlined(true)
             .withClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, tp))
             .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal(tp))));

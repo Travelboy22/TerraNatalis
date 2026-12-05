@@ -1,13 +1,13 @@
 package dev.travelboy.terranatalis.compat.kubejs;
 
-import dev.latvian.mods.kubejs.level.KubeLevelEvent;
+import dev.latvian.mods.kubejs.level.LevelEventJS;
 import dev.travelboy.terranatalis.api.SpotCheckContext;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 
 /** {@code TerraNatalisEvents.checkSpot(event => { ... })}: keep or reject a spot found on real terrain. */
-public class CheckSpotKubeEvent implements KubeLevelEvent {
+public class CheckSpotKubeEvent extends LevelEventJS {
     private final SpotCheckContext context;
 
     public CheckSpotKubeEvent(SpotCheckContext context) {

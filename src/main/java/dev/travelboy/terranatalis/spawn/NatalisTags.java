@@ -22,8 +22,9 @@ public final class NatalisTags {
 
     private NatalisTags() {}
 
+    @SuppressWarnings("removal") // the constructor is the 1.20.1 way; 1.21 replaced it with fromNamespaceAndPath
     private static ResourceLocation id(String path) {
-        return ResourceLocation.fromNamespaceAndPath(TerraNatalis.MOD_ID, path);
+        return new ResourceLocation(TerraNatalis.MOD_ID, path);
     }
 
     /** True if the biome is one of the entries: a biome id ({@code tfc:plains}) or a tag ({@code #minecraft:is_forest}). */

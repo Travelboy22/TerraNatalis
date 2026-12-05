@@ -11,12 +11,12 @@ import dev.travelboy.terranatalis.config.SpawnOption;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
-import net.neoforged.bus.api.EventPriority;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.event.RegisterCommandsEvent;
-import net.neoforged.neoforge.event.level.LevelEvent;
-import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.minecraftforge.event.RegisterCommandsEvent;
+import net.minecraftforge.event.level.LevelEvent;
+import net.minecraftforge.event.server.ServerStoppedEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
 
 /**
  * Places the world spawn of a new world. Minecraft fires {@code LevelEvent.CreateSpawnPosition} once, when a world
@@ -29,7 +29,7 @@ import net.neoforged.neoforge.event.server.ServerStoppedEvent;
  *       Records it and runs the spawnChosen hook, which may move it.</li>
  * </ol>
  */
-@EventBusSubscriber(modid = TerraNatalis.MOD_ID)
+@Mod.EventBusSubscriber(modid = TerraNatalis.MOD_ID)
 public final class SpawnEvents {
     private SpawnEvents() {}
 

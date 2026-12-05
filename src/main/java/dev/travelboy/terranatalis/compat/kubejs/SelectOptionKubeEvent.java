@@ -2,12 +2,12 @@ package dev.travelboy.terranatalis.compat.kubejs;
 
 import java.util.List;
 
-import dev.latvian.mods.kubejs.level.KubeLevelEvent;
+import dev.latvian.mods.kubejs.level.LevelEventJS;
 import dev.travelboy.terranatalis.api.SelectOptionContext;
 import net.minecraft.world.level.Level;
 
 /** {@code TerraNatalisEvents.selectOption(event => { ... })}: which option a new world uses. */
-public class SelectOptionKubeEvent implements KubeLevelEvent {
+public class SelectOptionKubeEvent extends LevelEventJS {
     private final SelectOptionContext context;
 
     public SelectOptionKubeEvent(SelectOptionContext context) {
