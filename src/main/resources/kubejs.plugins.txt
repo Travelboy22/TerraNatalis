@@ -1,0 +1,1 @@
+dev.travelboy.terranatalis.compat.kubejs.TerraNatalisKubeJSPlugin

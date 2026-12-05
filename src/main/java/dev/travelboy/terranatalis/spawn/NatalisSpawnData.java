@@ -9,7 +9,10 @@ import net.minecraft.nbt.NbtUtils;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.saveddata.SavedData;
 
-/** What Terra Natalis chose for this world, kept in data/terranatalis_spawn.dat of the overworld. */
+/**
+ * What Terra Natalis chose for this world, kept in {@code data/terranatalis_spawn.dat} of the overworld.
+ * Read by {@code /terranatalis info} and the API; written once, when the world is created.
+ */
 public final class NatalisSpawnData extends SavedData {
     public static final String NAME = "terranatalis_spawn";
 
@@ -44,14 +47,17 @@ public final class NatalisSpawnData extends SavedData {
         return tag;
     }
 
-    public void record(String optionId, String outcome, @Nullable SpawnSearch.Result result) {
+    public void record(String optionId, String outcome) {
         this.optionId = optionId;
         this.outcome = outcome;
-        if (result != null) {
-            this.pos = result.pos();
-            this.averageTemp = result.averageTemp();
-            this.rainfall = result.rainfall();
-        }
+        setDirty();
+    }
+
+    /** The final spawn and its climate (NaN climate values are stored as 0 for a world without TFC's generator). */
+    public void recordSpawn(BlockPos pos, float averageTemp, float rainfall) {
+        this.pos = pos.immutable();
+        this.averageTemp = Float.isNaN(averageTemp) ? 0 : averageTemp;
+        this.rainfall = Float.isNaN(rainfall) ? 0 : rainfall;
         setDirty();
     }
 }

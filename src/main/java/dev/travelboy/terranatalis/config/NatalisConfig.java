@@ -7,8 +7,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+
+import org.jetbrains.annotations.Nullable;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -18,26 +22,49 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 import dev.travelboy.terranatalis.TerraNatalis;
+import dev.travelboy.terranatalis.api.OptionsEditor;
+import dev.travelboy.terranatalis.spawn.NatalisHooks;
 import net.neoforged.fml.loading.FMLPaths;
 
 /**
  * The spawn options and search settings, read from {@code config/terranatalis-spawn-options.json}.
- * The file is read again every time it is needed (Create World screen, world creation, commands),
- * so a pack can change it without a restart.
+ * <p>
+ * The file is read again every time it is needed (Create World screen, world creation, commands), so a pack can
+ * change it without a restart. After reading, the {@code modifyOptions} hook runs (KubeJS startup scripts and Java
+ * listeners, see {@link NatalisHooks}) on the raw JSON, so scripts can add, edit or remove options with the same keys
+ * as the file. This is a JSON file rather than a TOML config because the option list is a list of objects.
+ *
+ * @param defaultOption     the option the button starts on, and the one a dedicated server uses
+ * @param showButton        false hides the Spawn button, so every new world uses the default option
+ * @param searchRadius      how far from the center the search looks, in blocks
+ * @param searchStep        distance between climate samples, in blocks
+ * @param fullDetailRings   rings of samples searched in full before the walk thins out
+ * @param edgeMargin        the climate must also fit this many blocks away in each direction
+ * @param maxSearchSeconds  time limit for one search
+ * @param maxCandidates     how many climate matches are checked on real terrain before giving up
+ * @param minHeightAboveSea lowest ground allowed, in blocks above sea level
+ * @param maxHeightAboveSea highest ground allowed, in blocks above sea level
+ * @param maxWaterColumns   a chunk with more water columns than this (of 256) is not used for the spawn
+ * @param rejectRadius      candidates this close to one that failed on real terrain are skipped
  */
-public record NatalisConfig(String defaultOption, int searchRadius, int searchStep, int edgeMargin,
-                            int maxSearchSeconds, int maxCandidates, int maxHeightAboveSea, List<SpawnOption> options) {
+public record NatalisConfig(String defaultOption, boolean showButton, int searchRadius, int searchStep, int fullDetailRings,
+                            int edgeMargin, int maxSearchSeconds, int maxCandidates, int minHeightAboveSea, int maxHeightAboveSea,
+                            int maxWaterColumns, int rejectRadius, List<SpawnOption> options) {
 
     public static final String FILE_NAME = "terranatalis-spawn-options.json";
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 
-    public Optional<SpawnOption> find(String id) {
+    public NatalisConfig {
+        options = List.copyOf(options);
+    }
+
+    public Optional<SpawnOption> find(@Nullable String id) {
         if (id == null) return Optional.empty();
         return options.stream().filter(o -> o.id().equals(id)).findFirst();
     }
 
     /** The option with the given id, else the default option, else the first one. */
-    public SpawnOption resolve(String id) {
+    public SpawnOption resolve(@Nullable String id) {
         return find(id).or(() -> find(defaultOption)).orElse(options.get(0));
     }
 
@@ -45,21 +72,35 @@ public record NatalisConfig(String defaultOption, int searchRadius, int searchSt
         return resolve(defaultOption);
     }
 
+    // ---- per option values, falling back to the global ones ----
+
+    public int searchRadius(SpawnOption o) {
+        return o.searchRadius() != null ? Math.max(0, o.searchRadius()) : searchRadius;
+    }
+
+    public int edgeMargin(SpawnOption o) {
+        return o.edgeMargin() != null ? Math.max(0, o.edgeMargin()) : edgeMargin;
+    }
+
+    public int minHeightAboveSea(SpawnOption o) {
+        return o.minHeightAboveSea() != null ? o.minHeightAboveSea() : minHeightAboveSea;
+    }
+
+    public int maxHeightAboveSea(SpawnOption o) {
+        return o.maxHeightAboveSea() != null ? o.maxHeightAboveSea() : maxHeightAboveSea;
+    }
+
     // ---- defaults ----
 
     public static NatalisConfig defaults() {
         List<SpawnOption> o = new ArrayList<>();
-        o.add(climate("latium", "normal", 12, 20, 200, 400));
-        o.add(climate("aethiopia", "easy", 22, 32, 300, 500));
-        o.add(climate("aegyptus", "hard", 20, 35, 0, 100));
-        o.add(climate("germania", "hard", -4, 4, 150, 450));
-        o.add(climate("thule", "extreme", -30, -12, 0, 500));
-        o.add(new SpawnOption("fortuna", SpawnOption.Mode.TFC_DEFAULT, null, null, null, "varies", -1000, 1000, -1000, 1000, null, null, null, null));
-        return new NatalisConfig("latium", 24000, 128, 96, 30, 12, 48, List.copyOf(o));
-    }
-
-    private static SpawnOption climate(String id, String difficulty, float tMin, float tMax, float rMin, float rMax) {
-        return new SpawnOption(id, SpawnOption.Mode.CLIMATE, null, null, null, difficulty, tMin, tMax, rMin, rMax, null, null, null, null);
+        o.add(SpawnOption.climate("latium", "normal", 12, 20, 200, 400));
+        o.add(SpawnOption.climate("aethiopia", "easy", 22, 32, 300, 500));
+        o.add(SpawnOption.climate("aegyptus", "hard", 20, 35, 0, 100));
+        o.add(SpawnOption.climate("germania", "hard", -4, 4, 150, 450));
+        o.add(SpawnOption.climate("thule", "extreme", -30, -12, 0, 500));
+        o.add(SpawnOption.tfcDefault("fortuna"));
+        return new NatalisConfig("latium", true, 24000, 128, 32, 96, 30, 12, 1, 48, 51, 384, o);
     }
 
     // ---- file ----
@@ -68,124 +109,117 @@ public record NatalisConfig(String defaultOption, int searchRadius, int searchSt
         return FMLPaths.CONFIGDIR.get().resolve(FILE_NAME);
     }
 
-    /** Reads the file, writing the defaults first if it is missing. Falls back to the defaults on any error. */
-    public static NatalisConfig load() {
+    /** Writes the default file if there is none yet (called once at startup so packs can find it). */
+    public static void writeDefaultsIfMissing() {
         Path file = path();
-        if (!Files.exists(file)) {
-            NatalisConfig d = defaults();
-            try {
-                Files.createDirectories(file.getParent());
-                try (Writer w = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
-                    GSON.toJson(d.toJson(), w);
-                }
-            } catch (IOException e) {
-                TerraNatalis.LOGGER.warn("Could not write {}: {}", file, e.toString());
+        if (Files.exists(file)) return;
+        try {
+            Files.createDirectories(file.getParent());
+            try (Writer w = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
+                GSON.toJson(defaults().toJson(), w);
             }
-            return d;
+        } catch (IOException e) {
+            TerraNatalis.LOGGER.warn("Could not write {}: {}", file, e.toString());
         }
+    }
+
+    /** The file's JSON (written first if missing), or the defaults' JSON if it cannot be read. */
+    public static JsonObject readJson() {
+        writeDefaultsIfMissing();
+        Path file = path();
         try (Reader r = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
-            return fromJson(JsonParser.parseReader(r).getAsJsonObject());
+            return JsonParser.parseReader(r).getAsJsonObject();
         } catch (Exception e) {
             TerraNatalis.LOGGER.error("Could not read {}, using the built-in spawn options: {}", file, e.toString());
+            return defaults().toJson();
+        }
+    }
+
+    /** The options in effect: the file, then the modifyOptions hook (scripts), then parsed. */
+    public static NatalisConfig load() {
+        JsonObject json = readJson();
+        NatalisHooks.modifyOptions(new OptionsEditor(json));
+        try {
+            return fromJson(json);
+        } catch (Exception e) {
+            TerraNatalis.LOGGER.error("Bad spawn options (from {} or a script), using the built-in ones: {}", FILE_NAME, e.toString());
             return defaults();
         }
     }
 
+    /**
+     * Parses the config. Missing global keys take their default; an empty or missing options list gives the
+     * built-in options. Options with {@code "enabled": false} and repeated ids are skipped.
+     */
     public static NatalisConfig fromJson(JsonObject json) {
         NatalisConfig d = defaults();
         List<SpawnOption> options = new ArrayList<>();
+        Set<String> ids = new HashSet<>();
         if (json.has("options")) {
             for (JsonElement e : json.getAsJsonArray("options")) {
                 JsonObject o = e.getAsJsonObject();
-                String id = o.get("id").getAsString();
-                float[] t = range(o, "temperature");
-                float[] r = range(o, "rainfall");
-                options.add(new SpawnOption(id,
-                    SpawnOption.Mode.parse(str(o, "mode")),
-                    str(o, "name"), str(o, "climate"), str(o, "description"),
-                    o.has("difficulty") ? o.get("difficulty").getAsString() : "normal",
-                    t[0], t[1], r[0], r[1],
-                    integer(o, "center_x"), integer(o, "center_z"), integer(o, "search_radius"), integer(o, "max_height_above_sea")));
+                if (o.has("enabled") && !o.get("enabled").getAsBoolean()) continue;
+                SpawnOption option = SpawnOption.fromJson(o);
+                if (!ids.add(option.id())) {
+                    TerraNatalis.LOGGER.warn("Spawn option '{}' is listed twice; the first one is used", option.id());
+                    continue;
+                }
+                options.add(option);
             }
         }
         if (options.isEmpty()) options = d.options();
         return new NatalisConfig(
             json.has("default_option") ? json.get("default_option").getAsString() : d.defaultOption(),
+            !json.has("show_button") || json.get("show_button").getAsBoolean(),
             Math.max(256, intOr(json, "search_radius", d.searchRadius())),
             Math.max(16, intOr(json, "search_step", d.searchStep())),
+            Math.max(1, intOr(json, "full_detail_rings", d.fullDetailRings())),
             Math.max(0, intOr(json, "edge_margin", d.edgeMargin())),
             Math.max(1, intOr(json, "max_search_seconds", d.maxSearchSeconds())),
             Math.max(1, intOr(json, "max_candidates", d.maxCandidates())),
+            intOr(json, "min_height_above_sea", d.minHeightAboveSea()),
             Math.max(1, intOr(json, "max_height_above_sea", d.maxHeightAboveSea())),
-            List.copyOf(options));
+            Math.max(0, Math.min(256, intOr(json, "max_water_columns", d.maxWaterColumns()))),
+            Math.max(0, intOr(json, "reject_radius", d.rejectRadius())),
+            options);
     }
 
     public JsonObject toJson() {
         JsonObject j = new JsonObject();
         JsonArray help = new JsonArray();
-        help.add("Terra Natalis spawn options. Changes apply to the next world created; no restart needed.");
+        help.add("Terra Natalis spawn options. Changes apply to the next world created; no restart needed. Full list of keys: see the mod's README.");
         help.add("default_option: the option the Create World screen starts on, and the one a dedicated server uses.");
+        help.add("show_button: false hides the Spawn button, so every new world uses default_option.");
         help.add("search_radius: how far (blocks) from the TFC spawn center to look. search_step: distance between samples.");
+        help.add("full_detail_rings: rings of samples searched in full; further out the search samples more sparsely.");
         help.add("edge_margin: the climate must also fit this many blocks away in each direction, so the spawn is not on the edge of a zone.");
-        help.add("max_height_above_sea: the highest ground allowed, so a cold start is a cold land, not a cold hilltop.");
+        help.add("min_height_above_sea / max_height_above_sea: the lowest and highest ground allowed (sea level is y 63).");
+        help.add("max_water_columns: a chunk with more water columns than this (of 256) is not used. reject_radius: skip candidates this close to one that failed.");
         help.add("Each option: id, mode (climate or tfc_default), difficulty (easy, normal, hard, extreme, varies),");
         help.add("temperature [min, max] in C (yearly average at the spawn's height), rainfall [min, max] in mm (yearly).");
-        help.add("Optional per option: name, climate, description (text instead of the lang keys terranatalis.option.<id>,");
-        help.add("terranatalis.option.<id>.climate and terranatalis.option.<id>.tooltip), center_x, center_z, search_radius, max_height_above_sea.");
+        help.add("Optional per option: enabled, name, climate, description (text instead of the lang keys terranatalis.option.<id>,");
+        help.add("terranatalis.option.<id>.climate and terranatalis.option.<id>.tooltip), center_x, center_z, search_radius,");
+        help.add("min_height_above_sea, max_height_above_sea, edge_margin, biomes and exclude_biomes (biome ids or #tags).");
         j.add("_help", help);
         j.addProperty("default_option", defaultOption);
+        j.addProperty("show_button", showButton);
         j.addProperty("search_radius", searchRadius);
         j.addProperty("search_step", searchStep);
+        j.addProperty("full_detail_rings", fullDetailRings);
         j.addProperty("edge_margin", edgeMargin);
         j.addProperty("max_search_seconds", maxSearchSeconds);
         j.addProperty("max_candidates", maxCandidates);
+        j.addProperty("min_height_above_sea", minHeightAboveSea);
         j.addProperty("max_height_above_sea", maxHeightAboveSea);
+        j.addProperty("max_water_columns", maxWaterColumns);
+        j.addProperty("reject_radius", rejectRadius);
         JsonArray arr = new JsonArray();
-        for (SpawnOption o : options) {
-            JsonObject e = new JsonObject();
-            e.addProperty("id", o.id());
-            e.addProperty("mode", o.mode().serialized());
-            e.addProperty("difficulty", o.difficulty());
-            if (o.name() != null) e.addProperty("name", o.name());
-            if (o.climate() != null) e.addProperty("climate", o.climate());
-            if (o.description() != null) e.addProperty("description", o.description());
-            if (o.usesClimate()) {
-                e.add("temperature", pair(o.minTemp(), o.maxTemp()));
-                e.add("rainfall", pair(o.minRain(), o.maxRain()));
-            }
-            if (o.centerX() != null) e.addProperty("center_x", o.centerX());
-            if (o.centerZ() != null) e.addProperty("center_z", o.centerZ());
-            if (o.searchRadius() != null) e.addProperty("search_radius", o.searchRadius());
-            if (o.maxHeightAboveSea() != null) e.addProperty("max_height_above_sea", o.maxHeightAboveSea());
-            arr.add(e);
-        }
+        for (SpawnOption o : options) arr.add(o.toJson());
         j.add("options", arr);
         return j;
     }
 
-    private static JsonArray pair(float a, float b) {
-        JsonArray p = new JsonArray();
-        p.add(a);
-        p.add(b);
-        return p;
-    }
-
-    private static float[] range(JsonObject o, String key) {
-        if (!o.has(key)) return new float[] {-1000f, 1000f};
-        JsonArray a = o.getAsJsonArray(key);
-        float x = a.get(0).getAsFloat(), y = a.get(1).getAsFloat();
-        return new float[] {Math.min(x, y), Math.max(x, y)};
-    }
-
-    private static String str(JsonObject o, String key) {
-        return o.has(key) && !o.get(key).isJsonNull() ? o.get(key).getAsString() : null;
-    }
-
-    private static Integer integer(JsonObject o, String key) {
-        return o.has(key) && !o.get(key).isJsonNull() ? o.get(key).getAsInt() : null;
-    }
-
     private static int intOr(JsonObject o, String key, int def) {
-        return o.has(key) ? o.get(key).getAsInt() : def;
+        return o.has(key) && !o.get(key).isJsonNull() ? o.get(key).getAsInt() : def;
     }
 }

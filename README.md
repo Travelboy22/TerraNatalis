@@ -2,8 +2,9 @@
 
 Choose where your TerraFirmaCraft world begins.
 
-Terra Natalis adds a **Spawn** button to the Game tab of the Create World screen. Each choice is a starting
-climate, and the world spawn is placed on land whose yearly average temperature and rainfall fit it:
+Terra Natalis adds a **Spawn** button to the Game tab of the Create World screen. Each choice is a starting climate,
+and the world spawn is placed on land whose yearly average temperature and rainfall fit it. New players can start
+somewhere mild instead of on a frozen tundra, and experienced players can pick a hard start on purpose.
 
 | Option | Climate | Difficulty | Yearly average | Yearly rainfall |
 |---|---|---|---|---|
@@ -14,59 +15,232 @@ climate, and the world spawn is placed on land whose yearly average temperature 
 | Thule | Polar | Extreme | -30 to -12 °C | 0 to 500 mm |
 | Fortuna | Random | Varies | TerraFirmaCraft's own spawn | |
 
-For Minecraft 1.21.1 (NeoForge). Needs TerraFirmaCraft 4.2.16 or later.
+The mod adds no blocks, items or recipes. Everything happens once, when a world is created.
 
-## How it works
-- The search starts at the world preset's spawn center and walks outward. It reads TerraFirmaCraft's own world
-  generation layers (the biome layer and the region climate model), which are cheap: no chunks are generated
-  while searching.
-- A column counts when TFC would spawn a player on its biome (no ocean, lake, mountain or shore), and when
-  its climate, and the climate `edge_margin` blocks away in each direction, is in range.
-- Only the final spot is generated: the candidate's chunk and its neighbours, looking for solid ground (not
-  leaves or water) with room to stand. The temperature at the spot's real height must still be in range;
-  otherwise the next candidate is tried.
-- The world spawn is set before any player joins, so everyone, on single player or a server, starts there.
-- If nothing fits within the search radius, TerraFirmaCraft places the spawn as usual and the log says so.
-- Fortuna and worlds that don't use TerraFirmaCraft's generator are left alone.
+## Requirements
 
-## Config
-`config/terranatalis-spawn-options.json` is written on first start. It is read again every time it is used,
-so changes apply to the next world created, without a restart.
+| Minecraft | Loader | TerraFirmaCraft | Branch |
+|---|---|---|---|
+| 1.21.1 | NeoForge 21.1 | 4.2.16 or later | `1.21.1` |
+| 1.20.1 | Forge 47 | 3.2.0 or later | `1.20.1` |
 
-- `default_option`: the option the button starts on, and the one a dedicated server uses.
-- `search_radius` (24000), `search_step` (128), `edge_margin` (96), `max_search_seconds` (30), `max_candidates` (12), `max_height_above_sea` (48: ground at y 111 or lower, so a cold start is a cold land rather than a cold hilltop). Past 32 rings (about 4000 blocks) the search samples more sparsely.
-- `options`: each has `id`, `mode` (`climate` or `tfc_default`), `difficulty` (`easy`, `normal`, `hard`,
-  `extreme`, `varies`), `temperature` [min, max] in °C and `rainfall` [min, max] in mm. Optional: `name`,
-  `climate`, `description` (text instead of the lang keys `terranatalis.option.<id>`, `.climate` and
-  `.tooltip`), `center_x`, `center_z`, `search_radius` and `max_height_above_sea`.
+KubeJS is optional (2101.7 on 1.21.1, 2001.6 on 1.20.1). Without it the mod works the same, only the script events
+are missing.
+
+## How to use it
+
+1. Open **Create New World** and go to the **Game** tab.
+2. Under "Allow Commands" is the **Spawn** button. Click it to cycle through the options; hover over it to read about
+   the climate and see its temperature and rainfall ranges.
+3. Create the world. Before anyone joins, Terra Natalis finds a fitting spot and makes it the world spawn.
+
+Everyone who joins starts at that spawn, on single player, LAN and servers alike. A dedicated server has no Create
+World screen: it uses `default_option` from the config (Latium unless changed). The button is greyed out when the
+world type is not TerraFirmaCraft's, because the search needs TFC's world generator.
+
+The spawn is chosen once. An existing world is never moved, and `/spawnpoint`, beds and the like work as usual.
+
+## How the spot is found
+
+- **Climate search (cheap).** Starting at the world preset's spawn center, the search walks outward in square rings
+  (every 128 blocks, up to 24000 blocks away; past about 4000 blocks it samples more sparsely). At each sample it
+  reads TerraFirmaCraft's own world generation layers: the biome layer (is this land TFC would spawn a player on, so
+  no ocean, lake, mountain or shore), the region climate model (yearly average temperature and rainfall) and the height
+  noise (roughly how high the ground is). No chunks are generated, so tens of thousands of samples take a few seconds.
+- **Temperature at height.** The temperature that counts is the yearly average at the spawn's height. TFC makes
+  high ground colder (about 1.6 °C per 10 blocks), so the search checks the temperature where you will stand, and
+  ground more than 48 blocks above sea level is skipped: a cold start is a cold land, not a cold hilltop.
+- **Not on an edge.** The climate must also fit 96 blocks away in each direction, so the spawn is not on the border
+  of a climate zone.
+- **Real terrain (only the final spot).** The first matches are checked on real terrain: the candidate's chunk and its
+  neighbours are generated and searched for solid, dry ground with room to stand (not leaves, ice or water, not a
+  marsh or tidal flat). The climate is checked again at the spot's real height.
+- **Fallback.** If nothing fits within the search radius or the time limit, TerraFirmaCraft places the spawn as
+  usual and the log says so.
+
+Fortuna skips all of this and leaves the spawn to TerraFirmaCraft, so it follows the world preset and TFC's own world
+settings (spawn center and distance).
 
 ## Commands (operators)
-- `/terranatalis info`: the option this world was created with, and its spawn's climate.
-- `/terranatalis climate`: yearly average, current temperature and rainfall where you stand.
-- `/terranatalis options`: the options and their ranges.
-- `/terranatalis find <option>`: runs the climate search in this world (no chunks generated) and prints the
-  first column that fits, with a click-to-teleport command. Handy for tuning the ranges.
 
-## Tested (1.0.0, dev client, TFC 4.2.16, Cold Sweat 2.4.5 + TFC Cold Sweat 2.1.3)
-With the TerraFormaRoma world preset (temperature and rainfall scale 20000, spawn center 0, 5000), seed 12345:
+| Command | What it does |
+|---|---|
+| `/terranatalis info` | The option this world was created with, how the spawn was placed and its climate. |
+| `/terranatalis climate` | Yearly average and current temperature and rainfall where you stand. |
+| `/terranatalis options` | The options in effect (after config and scripts) and their ranges. |
+| `/terranatalis find <option>` | Runs the climate search in this world (no chunks generated) and prints the first column that fits, with a click-to-teleport command. Handy for tuning ranges. |
 
-| Option | Spawn | Yearly average | Rainfall | Search |
-|---|---|---|---|---|
-| Latium | 136 75 5000, temperate woodland | 16.3 °C | 218 mm | 2.8 s |
-| Aethiopia | 1016 65 7048 | 22.4 °C | 327 mm | 1.2 s |
-| Aegyptus | -5752 76 11399, cactus desert | 20.4 °C | 83 mm | 3.3 s |
-| Germania | -1016 70 -136, dark forest | 2.7 °C | 257 mm | 9.1 s |
-| Thule | 2312 90 -5496, snowy tundra | -15.0 °C | 315 mm | 7.2 s |
-| Fortuna | 983 68 5860 (TFC's own) | 19.3 °C | 291 mm | |
+## Config
 
-- Latium's first midnight (worlds start on June 1): Cold Sweat world temperature 68.8 °F, inside the 41 to 100 °F range.
-- Cold Sweat's "Inhospitable" advancement was granted a few seconds after joining in most test worlds, even at 62 to
-  75 °F; it is not a sign of a cold spawn.
-- Not tested: a dedicated server, and the tooltips on screen (the test bridge cannot hover).
+`config/terranatalis-spawn-options.json` is written on first start. It is read again every time it is used, so
+changes apply to the next world created, without a restart. It is a JSON file rather than a TOML config because the
+option list is a list of objects.
 
-## Building
-`gradlew build`. Dev runs: `gradlew runClient`; Cold Sweat and TFC Cold Sweat are in the dev runs; `-PnoColdSweat` leaves them out.
-GameTests: `gradlew runGameTestServer`.
+Global settings:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `default_option` | `latium` | The option the button starts on, and the one a dedicated server uses. |
+| `show_button` | `true` | `false` hides the Spawn button, so every new world uses `default_option`. |
+| `search_radius` | `24000` | How far from the center the search looks, in blocks (at least 256). |
+| `search_step` | `128` | Distance between climate samples, in blocks (at least 16). |
+| `full_detail_rings` | `32` | Rings of samples searched in full before the walk thins out (32 x 128 = 4096 blocks). |
+| `edge_margin` | `96` | The climate must also fit this many blocks away in each direction. 0 turns it off. |
+| `max_search_seconds` | `30` | Time limit for one search. |
+| `max_candidates` | `12` | Climate matches checked on real terrain before giving up. |
+| `min_height_above_sea` | `1` | Lowest ground allowed, in blocks above sea level (y 63). |
+| `max_height_above_sea` | `48` | Highest ground allowed, in blocks above sea level. |
+| `max_water_columns` | `51` | A chunk with more water columns than this (of 256) is not used for the spawn. |
+| `reject_radius` | `384` | Candidates this close to one that failed on real terrain are skipped. |
+
+Each entry of `options`:
+
+| Key | Required | Meaning |
+|---|---|---|
+| `id` | yes | Unique id. Also the lang key `terranatalis.option.<id>`. |
+| `mode` | no | `climate` (default) or `tfc_default` (leave the spawn to TFC, like Fortuna). |
+| `difficulty` | no | `easy`, `normal`, `hard`, `extreme` or `varies` (coloured on the button); any other word shows grey. |
+| `temperature` | no | `[min, max]` yearly average in °C at the spawn's height. Missing means any. |
+| `rainfall` | no | `[min, max]` yearly rainfall in mm. Missing means any. |
+| `enabled` | no | `false` keeps the entry in the file but leaves it off the button. |
+| `name`, `climate`, `description` | no | Literal text instead of the lang keys `terranatalis.option.<id>`, `.climate` and `.tooltip`. |
+| `center_x`, `center_z` | no | Where the search starts, instead of the world preset's spawn center. |
+| `search_radius`, `edge_margin`, `min_height_above_sea`, `max_height_above_sea` | no | Per option values of the global settings. |
+| `biomes` | no | Biome ids or `#tags` the final spot must be in, for example `["#tfc:is_forest"]` or `["tfc:plains"]`. |
+| `exclude_biomes` | no | Biome ids or `#tags` the final spot must not be in. |
+
+Example: a warm, dry start in the south, offered as the default.
+
+```json
+{
+  "default_option": "baetica",
+  "options": [
+    { "id": "baetica", "name": "Baetica", "climate": "Warm", "difficulty": "easy",
+      "description": "Olive country: warm summers, mild winters and little rain.",
+      "temperature": [16, 24], "rainfall": [100, 250], "center_z": 6000 },
+    { "id": "latium", "difficulty": "normal", "temperature": [12, 20], "rainfall": [200, 400] },
+    { "id": "fortuna", "mode": "tfc_default", "difficulty": "varies" }
+  ]
+}
+```
+
+## For modpack makers
+
+Everything a pack might want to change, in one place.
+
+### Config file
+
+See [Config](#config). Ship `config/terranatalis-spawn-options.json` with the pack to set your own options and
+default. Set `show_button` to `false` to make every world start in your chosen climate. Translate or rename options
+with a resource pack (`terranatalis.option.<id>`, `.climate`, `.tooltip`) or with the `name`, `climate` and
+`description` keys.
+
+### Data pack tags
+
+| Tag | Default | Meaning |
+|---|---|---|
+| `#terranatalis:not_spawn_biomes` (biome) | empty | No spawn is ever placed in these biomes, for every option. |
+| `#terranatalis:not_spawn_ground` (block) | leaves, ice, sea ice, magma, powder snow | A player is never spawned standing on these blocks. |
+
+Files: `data/terranatalis/tags/worldgen/biome/not_spawn_biomes.json` and
+`data/terranatalis/tags/block/not_spawn_ground.json` (`tags/blocks/` on 1.20.1).
+
+### KubeJS (optional)
+
+With KubeJS installed, Terra Natalis adds the event group `TerraNatalisEvents` and the binding `TerraNatalis`.
+
+| Event | Script type | When | What it can do |
+|---|---|---|---|
+| `modifyOptions` | startup | Every time the options are loaded (Create World screen, world creation, commands) | Add, edit, remove and reorder options; change the default and any global setting. Uses the config file's keys. |
+| `selectOption` | server | A new world's spawn is about to be placed | Read the option (`event.option`, `event.fromButton`, `event.options`) and pick another with `event.setOption(id)`. |
+| `checkSpot` | server | For each spot found on real terrain | Read `event.pos`, `event.ground`, `event.biomeId`, `event.averageTemperature`, `event.rainfall`; `event.reject()` makes the search go on. |
+| `spawnChosen` | server | The spawn was placed (by Terra Natalis or TFC) | Read `event.option`, `event.outcome` (`found`, `tfc_default`, `not_found`), `event.pos` and its climate; `event.setPos(x, y, z)` moves it. |
+
+`modifyOptions` methods: `add(id, {...})` (adds, or replaces an option with that id), `edit(id, {...})` (changes
+some keys), `remove(id)`, `clear()`, `move(id, index)`, `has(id)`, `getIds()`, `setDefault(id)`, `getDefault()`,
+`set(key, value)` for global settings, and `get(key)` / `get(id, key)` to read values as JSON text.
+
+The `TerraNatalis` binding (also usable from Java as `TerraNatalisAPI`):
+
+| Method | Returns |
+|---|---|
+| `getOptions()` | The option ids in effect, in button order. |
+| `getDefaultOption()` | The default option's id. |
+| `isTfcWorld(level)` | True if the level uses TFC's generator. |
+| `getAverageTemperature(level, x, z)` | Yearly average in °C at the column's estimated surface (no chunks generated). |
+| `getAverageTemperature(level, x, y, z)` | The same at a given height. |
+| `getRainfall(level, x, z)` | Yearly rainfall in mm. |
+| `getEstimatedSurface(level, x, z)` | TFC's estimate of the ground height. |
+| `findClimate(level, optionId)` | The first column that fits the option's climate (estimated height), or null. |
+| `getWorldOption(server)`, `getWorldOutcome(server)` | What this world was created with. |
+
+Climate methods return `NaN` in a world without TFC's generator.
+
+Example scripts:
+
+```js
+// kubejs/startup_scripts/spawn_options.js
+TerraNatalisEvents.modifyOptions(event => {
+  event.add('baetica', { name: 'Baetica', climate: 'Warm', difficulty: 'easy',
+    temperature: [16, 24], rainfall: [100, 250], biomes: ['#tfc:is_forest'] })
+  event.edit('latium', { temperature: [14, 20] })
+  event.remove('thule')
+  event.move('baetica', 0)
+  event.setDefault('baetica')
+})
+```
+
+```js
+// kubejs/server_scripts/spawn.js
+TerraNatalisEvents.selectOption(event => {
+  // A server without a Create World screen: pick a random mild start
+  if (!event.fromButton) event.setOption(Math.random() < 0.5 ? 'latium' : 'aethiopia')
+})
+
+TerraNatalisEvents.checkSpot(event => {
+  // Never start on sand
+  if (event.ground.block.id == 'minecraft:sand' || event.ground.block.id.startsWith('tfc:sand/')) event.reject()
+})
+
+TerraNatalisEvents.spawnChosen(event => {
+  console.info(`Spawn for ${event.option} (${event.outcome}) at ${event.pos.x} ${event.pos.y} ${event.pos.z}, ${event.averageTemperature} C`)
+})
+```
+
+### Java API
+
+Other mods can register a `dev.travelboy.terranatalis.api.NatalisListener` with `TerraNatalisAPI.register(...)`.
+It has the same four hooks as the KubeJS events (`modifyOptions`, `selectOption`, `checkSpot`, `spawnChosen`), with
+context objects in the `api` package.
+
+### Notes
+
+- The choice is stored in the overworld's `data/terranatalis_spawn.dat`.
+- Terra Natalis places the spawn in `LevelEvent.CreateSpawnPosition` at high priority, before TerraFirmaCraft's own
+  listener, and cancels the event when it found a spot. Mods that place the spawn in the same event at normal or
+  lower priority are skipped then.
+- The spawn is set before the first player joins, so there is no teleport on first join.
+
+## Compatibility
+
+- **TerraFirmaCraft world presets:** the search uses the preset's spawn center and climate scales, so it works with
+  presets that change the temperature or rainfall scale (it was tested with the TerraFormaRoma preset).
+- **TFC GenViewer and other world setting screens:** fine. Fortuna keeps TFC's own spawn settings.
+- **Cold Sweat with TFC Cold Sweat:** the default Latium start stays inside Cold Sweat's habitable range through the
+  first night. Cold Sweat's "Inhospitable" advancement can still appear a few seconds after joining even in a warm
+  spot; it does not mean the spawn is cold.
+
+## Building from source
+
+- `1.21.1` branch: Java 21. `gradlew build` puts the jar in `build/libs`.
+- `1.20.1` branch: Java 17. `gradlew build`; the reobfuscated jar is in `build/libs`.
+- Dev runs: `gradlew runClient`. Add `-PwithKubeJS` to run with KubeJS. On 1.21.1, Cold Sweat and TFC Cold Sweat are in
+  the dev runs; `-PnoColdSweat` leaves them out.
+- GameTests: `gradlew runGameTestServer`.
+
+The repository has two branches, `1.21.1` (NeoForge) and `1.20.1` (Forge). The 1.20.1 branch is usually checked out as
+a worktree in a sibling folder.
 
 ## License
-MIT © 2026 Travelboy22
+
+MIT. Made by Travelboy22. You are welcome to include Terra Natalis in modpacks.

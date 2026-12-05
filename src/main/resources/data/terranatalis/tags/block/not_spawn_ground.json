@@ -1,0 +1,11 @@
+{
+  "replace": false,
+  "values": [
+    "#minecraft:leaves",
+    "#minecraft:ice",
+    "minecraft:magma_block",
+    "minecraft:powder_snow",
+    { "id": "tfc:sea_ice", "required": false },
+    { "id": "tfc:ice_pile", "required": false }
+  ]
+}

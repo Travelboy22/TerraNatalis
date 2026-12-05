@@ -13,7 +13,10 @@ import dev.travelboy.terranatalis.client.SpawnButton;
 import net.minecraft.client.gui.layouts.GridLayout;
 import net.minecraft.client.gui.screens.worldselection.CreateWorldScreen;
 
-/** Adds the Spawn button under "Allow Commands" on the Game tab. */
+/**
+ * Adds the Spawn button under "Allow Commands" on the Game tab. The tab builds its widgets in its constructor into a
+ * local GridLayout.RowHelper, so the button is added at the constructor's end through that local (MixinExtras @Local).
+ */
 @Mixin(targets = "net.minecraft.client.gui.screens.worldselection.CreateWorldScreen$GameTab")
 public abstract class CreateWorldScreenGameTabMixin {
     @Shadow
@@ -22,6 +25,7 @@ public abstract class CreateWorldScreenGameTabMixin {
 
     @Inject(method = "<init>", at = @At("TAIL"))
     private void terranatalis$addSpawnButton(CallbackInfo ci, @Local GridLayout.RowHelper rowHelper) {
-        rowHelper.addChild(SpawnButton.create(this$0.getUiState()));
+        var button = SpawnButton.create(this$0.getUiState());
+        if (button != null) rowHelper.addChild(button);
     }
 }

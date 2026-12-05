@@ -3,20 +3,27 @@ package dev.travelboy.terranatalis.spawn;
 /**
  * Walks grid points outward from a center in square rings: ring 0 is the center, ring r is the
  * 8r points at Chebyshev distance r. Nearer rings always come first. No allocation per step.
- * Past {@link #FULL_RINGS} rings the walk thins out: with stride k = r / FULL_RINGS it visits only
+ * Past {@code fullRings} rings the walk thins out: with stride k = r / fullRings it visits only
  * every k-th ring and every k-th point on it, so a far search stays fast (climate zones are wide there).
+ * With the defaults (step 128, 32 full rings) the first 4096 blocks are sampled in full.
  */
 public final class RingWalk {
+    /** The default number of rings walked in full (config: full_detail_rings). */
     public static final int FULL_RINGS = 32;
-    private final int centerX, centerZ, step, maxRing;
+    private final int centerX, centerZ, step, maxRing, fullRings;
     private int ring = 0, index = 0;
     private int x, z;
 
     public RingWalk(int centerX, int centerZ, int step, int radius) {
+        this(centerX, centerZ, step, radius, FULL_RINGS);
+    }
+
+    public RingWalk(int centerX, int centerZ, int step, int radius, int fullRings) {
         this.centerX = centerX;
         this.centerZ = centerZ;
         this.step = step;
         this.maxRing = Math.max(0, radius / step);
+        this.fullRings = Math.max(1, fullRings);
     }
 
     /** Moves to the next point. Returns false when every ring up to the radius has been walked. */
@@ -53,8 +60,8 @@ public final class RingWalk {
         return true;
     }
 
-    static int stride(int ring) {
-        return Math.max(1, ring / FULL_RINGS);
+    private int stride(int ring) {
+        return Math.max(1, ring / fullRings);
     }
 
     public int x() {

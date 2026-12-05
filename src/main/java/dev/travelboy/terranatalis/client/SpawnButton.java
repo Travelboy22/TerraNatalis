@@ -2,6 +2,8 @@ package dev.travelboy.terranatalis.client;
 
 import java.util.List;
 
+import org.jetbrains.annotations.Nullable;
+
 import dev.travelboy.terranatalis.config.NatalisConfig;
 import dev.travelboy.terranatalis.config.SpawnOption;
 import net.dries007.tfc.world.ChunkGeneratorExtension;
@@ -12,7 +14,11 @@ import net.minecraft.client.gui.screens.worldselection.WorldCreationUiState;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 
-/** The "Spawn" cycle button on the Create World screen's Game tab. */
+/**
+ * The "Spawn" cycle button on the Create World screen's Game tab (added by CreateWorldScreenGameTabMixin).
+ * The options come from {@link NatalisConfig#load()}, so script changes show up here too. The button is greyed out
+ * when the world type is not TFC's (the search needs TFC's generator) and for debug worlds.
+ */
 public final class SpawnButton {
     /** The option shown on the button of the open Create World screen; handed to the server on Create. */
     private static String selected;
@@ -23,8 +29,14 @@ public final class SpawnButton {
         return selected;
     }
 
+    /** The button, or null when the config hides it ({@code show_button: false}). */
+    @Nullable
     public static CycleButton<SpawnOption> create(WorldCreationUiState uiState) {
         NatalisConfig config = NatalisConfig.load();
+        if (!config.showButton()) {
+            selected = null;
+            return null;
+        }
         List<SpawnOption> options = config.options();
         SpawnOption initial = config.defaultSpawnOption();
         selected = initial.id();

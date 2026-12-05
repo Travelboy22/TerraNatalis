@@ -6,6 +6,7 @@ import java.util.Set;
 import com.google.gson.JsonParser;
 
 import dev.travelboy.terranatalis.TerraNatalis;
+import dev.travelboy.terranatalis.api.OptionsEditor;
 import dev.travelboy.terranatalis.config.NatalisConfig;
 import dev.travelboy.terranatalis.config.SpawnOption;
 import dev.travelboy.terranatalis.spawn.RingWalk;
@@ -16,7 +17,10 @@ import net.minecraft.server.level.ServerLevel;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
-/** Dev-only tests (not in the mod jar). */
+/**
+ * Dev-only tests (not in the mod jar): config parsing, the options editor used by scripts, the ring walk and the
+ * elevation rule. The climate search test needs a TFC overworld and only reports when the test server has none.
+ */
 @GameTestHolder(TerraNatalis.MOD_ID)
 @PrefixGameTestTemplate(false)
 public class NatalisGameTests {
@@ -101,6 +105,50 @@ public class NatalisGameTests {
         h.assertTrue(c.resolve("unknown").id().equals("baetica"), "unknown default falls back to the first option");
         h.assertTrue(c.searchStep() == 16, "step clamped to 16");
         h.assertTrue(c.maxHeightAboveSea() == 48 && b.maxHeightAboveSea() == null, "height cap defaults");
+        h.assertTrue(c.maxHeightAboveSea(b) == 48 && c.edgeMargin(b) == 96, "per option values fall back to the global ones");
+        h.assertTrue(c.showButton(), "button shown by default");
+        h.succeed();
+    }
+
+    @GameTest(template = T)
+    public static void optionalKeysParse(GameTestHelper h) {
+        String json = """
+            { "show_button": false, "max_water_columns": 999, "options": [
+                { "id": "a", "biomes": ["tfc:plains", "#minecraft:is_forest"], "exclude_biomes": "tfc:lowlands",
+                  "edge_margin": 0, "min_height_above_sea": 5, "max_height_above_sea": 20 },
+                { "id": "off", "enabled": false },
+                { "id": "a", "difficulty": "easy" } ] }""";
+        NatalisConfig c = NatalisConfig.fromJson(JsonParser.parseString(json).getAsJsonObject());
+        SpawnOption a = c.find("a").orElseThrow();
+        h.assertTrue(!c.showButton(), "show_button read");
+        h.assertTrue(c.maxWaterColumns() == 256, "water columns clamped to 256");
+        h.assertTrue(a.biomes().size() == 2 && a.excludeBiomes().equals(java.util.List.of("tfc:lowlands")), "biome lists, single string accepted");
+        h.assertTrue(c.edgeMargin(a) == 0 && c.minHeightAboveSea(a) == 5 && c.maxHeightAboveSea(a) == 20, "per option overrides");
+        h.assertTrue(c.find("off").isEmpty(), "disabled option skipped");
+        h.assertTrue(c.options().size() == 1 && a.difficulty().equals("normal"), "duplicate id: first one wins");
+        NatalisConfig back = NatalisConfig.fromJson(JsonParser.parseString(c.toJson().toString()).getAsJsonObject());
+        h.assertTrue(back.equals(c), "optional keys survive a JSON round trip");
+        h.succeed();
+    }
+
+    @GameTest(template = T)
+    public static void optionsEditorChangesTheList(GameTestHelper h) {
+        var json = NatalisConfig.defaults().toJson();
+        OptionsEditor e = new OptionsEditor(json);
+        e.add("baetica", java.util.Map.of("difficulty", "easy", "temperature", java.util.List.of(24, 16), "rainfall", java.util.List.of(150.0, 350.0)));
+        e.edit("latium", java.util.Map.of("temperature", java.util.List.of(14, 20)));
+        e.remove("thule");
+        e.move("baetica", 0);
+        e.setDefault("baetica");
+        e.set("search_radius", 12000);
+        e.edit("missing", java.util.Map.of("difficulty", "easy"));
+        NatalisConfig c = NatalisConfig.fromJson(json);
+        h.assertTrue(c.options().get(0).id().equals("baetica"), "moved to the front");
+        h.assertTrue(c.find("baetica").orElseThrow().minTemp() == 16, "added option parsed");
+        h.assertTrue(c.find("latium").orElseThrow().minTemp() == 14 && c.find("latium").orElseThrow().maxRain() == 400, "edit keeps other keys");
+        h.assertTrue(c.find("thule").isEmpty(), "removed");
+        h.assertTrue(c.defaultSpawnOption().id().equals("baetica") && c.searchRadius() == 12000, "globals set");
+        h.assertTrue(e.getIds().size() == 6, "six options after add and remove, got " + e.getIds());
         h.succeed();
     }
 

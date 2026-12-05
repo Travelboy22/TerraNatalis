@@ -32,3 +32,11 @@ type="required"
 versionRange="[4.2.16,)"
 ordering="AFTER"
 side="BOTH"
+
+# Optional: scripts can change the options and react to the spawn choice (compat/kubejs)
+[[dependencies.terranatalis]]
+modId="kubejs"
+type="optional"
+versionRange="[2101.7.0,)"
+ordering="NONE"
+side="BOTH"

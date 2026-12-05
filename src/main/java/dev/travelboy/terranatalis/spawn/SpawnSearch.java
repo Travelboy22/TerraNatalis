@@ -1,12 +1,16 @@
 package dev.travelboy.terranatalis.spawn;
 
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 import org.jetbrains.annotations.Nullable;
 
 import dev.travelboy.terranatalis.TerraNatalis;
+import dev.travelboy.terranatalis.api.SpotCheckContext;
 import dev.travelboy.terranatalis.config.NatalisConfig;
 import dev.travelboy.terranatalis.config.SpawnOption;
 import net.dries007.tfc.util.Helpers;
@@ -16,16 +20,38 @@ import net.dries007.tfc.world.chunkdata.ChunkData;
 import net.dries007.tfc.world.chunkdata.ChunkDataGenerator;
 import net.dries007.tfc.world.settings.Settings;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.Holder;
 import net.minecraft.core.QuartPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 /**
- * Finds a spawn for a climate option using TFC's own world generation layers, without generating chunks:
- * the biome layer says whether a column is spawnable land (TFC's own spawn rule), and partial chunk data
- * (the region climate model) gives the yearly average sea level temperature and rainfall.
- * Only the final spot is generated, a few chunks at most, the same as TFC's own spawn placement.
+ * Finds a spawn for a climate option using TFC's own world generation layers, without generating chunks.
+ * <p>
+ * Two stages:
+ * <ol>
+ *   <li>The {@link Walker} samples columns on rings around the option's center. Each sample reads the biome layer
+ *       (is this spawnable land, by TFC's own rule?), partial chunk data from the region climate model (yearly average
+ *       sea level temperature and rainfall) and TFC's height noise (the estimated surface). Nothing is generated, so
+ *       tens of thousands of samples take a few seconds.</li>
+ *   <li>{@link #findSpawn} takes the walker's first matches and checks each on real terrain: the candidate's chunk and
+ *       its neighbours are generated and searched for safe ground, and the climate is checked again at the spot's real
+ *       height. Then the option's biome lists, the {@code not_spawn_biomes} tag and the {@code checkSpot} hook.</li>
+ * </ol>
+ * The temperature that counts is the yearly average at the spawn's height: TFC lowers it with elevation, so a column
+ * in a temperate region can still be cold on a hill.
+ * <p>
+ * TFC 4.x (1.21.1) API: {@code ChunkDataGenerator.createAndGenerate}, {@code ChunkData.getAverageSeaLevelTemp} and
+ * {@code Helpers.adjustAverageTemperatureByElevation}. The 1.20.1 branch uses TFC 3.x's equivalents.
  */
 public final class SpawnSearch {
 
@@ -35,6 +61,7 @@ public final class SpawnSearch {
     private final ChunkGeneratorExtension generator;
     private final BiomeSourceExtension biomes;
     private final ChunkDataGenerator chunkData;
+    /** Partial chunk data by chunk; neighbouring samples and the edge margin checks often share a chunk. */
     private final Map<Long, ChunkData> cache = new LinkedHashMap<>(256, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<Long, ChunkData> eldest) {
@@ -77,21 +104,17 @@ public final class SpawnSearch {
         return new Climate(data.getAverageSeaLevelTemp(x, z), data.getAverageRainfall(x, z));
     }
 
-    /** TFC's own rule for spawnable land (no oceans, lakes, mountains or shores). */
+    /** TFC's own rule for spawnable land (no oceans, lakes, mountains or shores). The biome layer works in quart coordinates. */
     public boolean spawnable(int x, int z) {
         return biomes.getBiomeExtensionNoRiver(QuartPos.fromBlock(x), QuartPos.fromBlock(z)).isSpawnable();
     }
 
     /** TFC's own estimate of the terrain surface (height noise only, no chunk generated). */
     public int estimatedSurface(ServerLevel level, int x, int z) {
-        return generator.self().getBaseHeight(x, z, net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE_WG,
-            level, level.getChunkSource().randomState());
+        return generator.self().getBaseHeight(x, z, Heightmap.Types.WORLD_SURFACE_WG, level, level.getChunkSource().randomState());
     }
 
-    static int maxHeight(SpawnOption option, NatalisConfig config) {
-        return option.maxHeightAboveSea() != null ? option.maxHeightAboveSea() : config.maxHeightAboveSea();
-    }
-
+    /** The yearly average at a height, from the sea level value (TFC: about 1.6 C cooler per 10 blocks up). */
     public static float averageTempAtHeight(float seaLevelTemp, int y) {
         return Helpers.adjustAverageTemperatureByElevation(y, seaLevelTemp, SEA_LEVEL);
     }
@@ -104,8 +127,17 @@ public final class SpawnSearch {
         return option.centerZ() != null ? option.centerZ() : settings().spawnCenterZ();
     }
 
+    /**
+     * True if ground at this height (the top solid block) is in the option's height band. {@code slack} lowers the
+     * minimum: the real ground may sit a block under TFC's estimate, and sea level ground (y 63) on dry land is fine.
+     */
+    static boolean heightAllowed(int groundY, SpawnOption option, NatalisConfig config, int slack) {
+        return groundY >= SEA_LEVEL + config.minHeightAboveSea(option) - slack && groundY <= SEA_LEVEL + config.maxHeightAboveSea(option);
+    }
+
     /** Walks outward from the option's center and returns climate candidates one by one. */
     public final class Walker {
+        private final ServerLevel level;
         private final SpawnOption option;
         private final NatalisConfig config;
         private final RingWalk walk;
@@ -113,17 +145,15 @@ public final class SpawnSearch {
         private int samples;
         private boolean timedOut;
 
-        private final ServerLevel level;
-
         Walker(ServerLevel level, SpawnOption option, NatalisConfig config, long deadline) {
             this.level = level;
             this.option = option;
             this.config = config;
-            int radius = option.searchRadius() != null ? option.searchRadius() : config.searchRadius();
-            this.walk = new RingWalk(centerX(option), centerZ(option), config.searchStep(), radius);
+            this.walk = new RingWalk(centerX(option), centerZ(option), config.searchStep(), config.searchRadius(option), config.fullDetailRings());
             this.deadline = deadline;
         }
 
+        /** The next column that fits, or null when the radius is exhausted or the time limit is reached. */
         @Nullable
         public Candidate next() {
             while (walk.next()) {
@@ -133,36 +163,35 @@ public final class SpawnSearch {
                     return null;
                 }
                 int x = walk.x(), z = walk.z();
+                // Cheapest checks first: biome layer, then climate, then height noise
                 if (!spawnable(x, z)) continue;
                 Climate c = climateAt(x, z);
                 if (!option.rainInRange(c.rainfall())) continue;
-                // Cheap pre-check on the sea level value (the average only falls with height)
+                // The average only falls with height, so a sea level value below the minimum can never fit
                 if (c.seaLevelTemp() < option.minTemp()) continue;
                 int y = estimatedSurface(level, x, z);
-                // Low ground at the water line is marsh or tidal flat
-                if (y <= SEA_LEVEL || y > SEA_LEVEL + maxHeight(option, config)) continue;
-                if (!option.matches(averageTempAtHeight(c.seaLevelTemp(), y), c.rainfall())) continue;
+                // Too low is marsh or tidal flat, too high is a hilltop
+                if (!heightAllowed(y, option, config, 0)) continue;
+                float avg = averageTempAtHeight(c.seaLevelTemp(), y);
+                if (!option.matches(avg, c.rainfall())) continue;
                 if (!marginFits(x, z)) continue;
-                return new Candidate(x, z, y, averageTempAtHeight(c.seaLevelTemp(), y), c, samples);
+                return new Candidate(x, z, y, avg, c, samples);
             }
             return null;
         }
 
         /** The climate at the column's estimated surface height (TFC's height noise; no chunk is generated). */
-        private boolean fitsAtSurface(int x, int z, Climate c) {
+        private boolean fitsAtSurface(int x, int z) {
+            Climate c = climateAt(x, z);
             int y = estimatedSurface(level, x, z);
             return option.matches(averageTempAtHeight(c.seaLevelTemp(), y), c.rainfall());
         }
 
+        /** The climate also fits edge_margin blocks away in all four directions, so the spawn is not on a zone's edge. */
         private boolean marginFits(int x, int z) {
-            int m = config.edgeMargin();
+            int m = config.edgeMargin(option);
             if (m <= 0) return true;
-            int[][] offsets = {{m, 0}, {-m, 0}, {0, m}, {0, -m}};
-            for (int[] o : offsets) {
-                Climate c = climateAt(x + o[0], z + o[1]);
-                if (!fitsAtSurface(x + o[0], z + o[1], c)) return false;
-            }
-            return true;
+            return fitsAtSurface(x + m, z) && fitsAtSurface(x - m, z) && fitsAtSurface(x, z + m) && fitsAtSurface(x, z - m);
         }
 
         public int samples() {
@@ -179,115 +208,126 @@ public final class SpawnSearch {
     }
 
     /**
-     * Finds the spawn: the first candidates in climate order are checked on real terrain
-     * (vanilla's safe respawn spot in the candidate's chunk and its 8 neighbours), and the
-     * spot's average temperature at its actual height must still be in range.
+     * Finds the spawn: the walker's candidates, nearest first, are checked on real terrain until one passes
+     * or {@code max_candidates} have been tried. Returns null if none passes.
      */
     @Nullable
     public Result findSpawn(ServerLevel level, SpawnOption option, NatalisConfig config) {
         long start = System.nanoTime();
         Walker walker = walker(level, option, config);
-        int tried = 0, noGround = 0, tooWarmOrCold = 0;
-        java.util.List<int[]> rejected = new java.util.ArrayList<>();
+        int tried = 0, noGround = 0, outOfRange = 0, wrongBiome = 0, byHook = 0;
+        List<int[]> rejected = new ArrayList<>();
         Candidate c;
         while (tried < config.maxCandidates() && (c = walker.next()) != null) {
             // Next to a spot that already failed on real terrain, it would most likely fail the same way
-            if (nearRejected(rejected, c.x(), c.z())) continue;
+            if (nearRejected(rejected, c.x(), c.z(), config.rejectRadius())) continue;
             tried++;
             rejected.add(new int[] {c.x(), c.z()});
-            BlockPos pos = safeSpotNear(level, c.x(), c.z());
+            BlockPos pos = safeSpotNear(level, c.x(), c.z(), config.maxWaterColumns());
             if (pos == null) {
                 noGround++;
-                TerraNatalis.LOGGER.debug("Candidate {} {} has no safe surface", c.x(), c.z());
                 continue;
             }
-            if (pos.getY() - 1 > SEA_LEVEL + maxHeight(option, config)) {
-                tooWarmOrCold++;
+            if (!heightAllowed(pos.getY() - 1, option, config, 1)) {
+                outOfRange++;
                 continue;
             }
             Climate at = climateAt(pos.getX(), pos.getZ());
             float avg = averageTempAtHeight(at.seaLevelTemp(), pos.getY());
             if (!option.matches(avg, at.rainfall())) {
-                tooWarmOrCold++;
+                outOfRange++;
                 TerraNatalis.LOGGER.debug("Candidate {} is {} C / {} mm at its real height, out of range", pos, avg, at.rainfall());
                 continue;
             }
+            Holder<Biome> biome = level.getBiome(pos);
+            if (biome.is(NatalisTags.NOT_SPAWN_BIOMES)
+                || (!option.biomes().isEmpty() && !NatalisTags.matchesAny(biome, option.biomes()))
+                || NatalisTags.matchesAny(biome, option.excludeBiomes())) {
+                wrongBiome++;
+                continue;
+            }
+            SpotCheckContext check = new SpotCheckContext(level, option, pos, avg, at.rainfall());
+            NatalisHooks.checkSpot(check);
+            if (check.isRejected()) {
+                byHook++;
+                continue;
+            }
             if (tried > 1) {
-                TerraNatalis.LOGGER.info("Terra Natalis: {} candidates for '{}' were rejected on real terrain ({} without safe ground, {} out of range or too high)",
-                    tried - 1, option.id(), noGround, tooWarmOrCold);
+                TerraNatalis.LOGGER.info("Terra Natalis: {} candidates for '{}' were rejected on real terrain ({} without safe ground, {} out of range or height, {} wrong biome, {} by a script)",
+                    tried - 1, option.id(), noGround, outOfRange, wrongBiome, byHook);
             }
             return new Result(option, pos, avg, at.rainfall(), walker.samples(), tried, (System.nanoTime() - start) / 1_000_000L);
         }
-        TerraNatalis.LOGGER.warn("No spawn found for option '{}' after {} samples and {} candidates ({} without safe ground, {} out of range at their real height or too high){}",
-            option.id(), walker.samples(), tried, noGround, tooWarmOrCold, walker.timedOut() ? " (time limit reached)" : "");
+        TerraNatalis.LOGGER.warn("No spawn found for option '{}' after {} samples and {} candidates ({} without safe ground, {} out of range or height, {} wrong biome, {} by a script){}",
+            option.id(), walker.samples(), tried, noGround, outOfRange, wrongBiome, byHook, walker.timedOut() ? " (time limit reached)" : "");
         return null;
     }
 
-    /** Candidates closer than this to one that failed on real terrain are skipped. */
-    static final int REJECT_RADIUS = 384;
-
-    private static boolean nearRejected(java.util.List<int[]> rejected, int x, int z) {
+    private static boolean nearRejected(List<int[]> rejected, int x, int z, int radius) {
         for (int[] r : rejected) {
             long dx = x - r[0], dz = z - r[1];
-            if (dx * dx + dz * dz < (long) REJECT_RADIUS * REJECT_RADIUS) return true;
+            if (dx * dx + dz * dz < (long) radius * radius) return true;
         }
         return false;
     }
 
-    /** A chunk with more water columns than this (of 256) is not used for the spawn. */
-    static final int MAX_WET_COLUMNS = 51;
-
-    /** Chunk columns ordered from the chunk's middle outward. */
+    /** Chunk columns ordered from the chunk's middle outward, so the spawn lands near the candidate. */
     private static final int[][] COLUMN_ORDER = buildColumnOrder();
 
     private static int[][] buildColumnOrder() {
-        java.util.List<int[]> cols = new java.util.ArrayList<>();
+        List<int[]> cols = new ArrayList<>();
         for (int x = 0; x < 16; x++) for (int z = 0; z < 16; z++) cols.add(new int[] {x, z});
-        cols.sort(java.util.Comparator.comparingInt(c -> (c[0] - 8) * (c[0] - 8) + (c[1] - 8) * (c[1] - 8)));
+        cols.sort(Comparator.comparingInt(c -> (c[0] - 8) * (c[0] - 8) + (c[1] - 8) * (c[1] - 8)));
         return cols.toArray(new int[0][]);
     }
 
-    /** A safe standing spot in the candidate's chunk or one of its 8 neighbours: solid ground, not leaves or fluid, two blocks of air. */
+    /** A safe standing spot in the candidate's chunk or one of its 8 neighbours (this generates those chunks). */
     @Nullable
-    private static BlockPos safeSpotNear(ServerLevel level, int x, int z) {
+    private static BlockPos safeSpotNear(ServerLevel level, int x, int z, int maxWaterColumns) {
         int cx = x >> 4, cz = z >> 4;
         int[][] order = {{0, 0}, {1, 0}, {0, 1}, {-1, 0}, {0, -1}, {1, 1}, {-1, 1}, {-1, -1}, {1, -1}};
         for (int[] o : order) {
-            BlockPos pos = safeSpotInChunk(level, cx + o[0], cz + o[1]);
+            BlockPos pos = safeSpotInChunk(level, cx + o[0], cz + o[1], maxWaterColumns);
             if (pos != null) return pos;
         }
         return null;
     }
 
+    /**
+     * The standing position (feet) of the safe spot nearest the chunk's middle, or null. Rules: the chunk has at most
+     * {@code maxWaterColumns} water columns (skips marshes, tidal flats and shores); the ground is at or above sea level,
+     * not fluid and not in {@code #terranatalis:not_spawn_ground}; its top face is full, or it is a thin layer (snow,
+     * leaf litter) on full ground; and two blocks of air above.
+     */
     @Nullable
-    public static BlockPos safeSpotInChunk(ServerLevel level, int chunkX, int chunkZ) {
-        net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunk(chunkX, chunkZ);
-        // Skip marshes, tidal flats and lake shores: at most a fifth of the chunk's columns may be water
+    public static BlockPos safeSpotInChunk(ServerLevel level, int chunkX, int chunkZ, int maxWaterColumns) {
+        LevelChunk chunk = level.getChunk(chunkX, chunkZ);
         int wet = 0;
         for (int lx = 0; lx < 16; lx++) {
             for (int lz = 0; lz < 16; lz++) {
-                int top = chunk.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, lx, lz);
-                int floor = chunk.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.OCEAN_FLOOR, lx, lz);
+                // A column whose surface is above its solid floor has water (or other fluid) on top
+                int top = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, lx, lz);
+                int floor = chunk.getHeight(Heightmap.Types.OCEAN_FLOOR, lx, lz);
                 if (top > floor) wet++;
             }
         }
-        if (wet > MAX_WET_COLUMNS) return null;
+        if (wet > maxWaterColumns) return null;
         BlockPos.MutableBlockPos ground = new BlockPos.MutableBlockPos();
         for (int[] c : COLUMN_ORDER) {
-            int y = chunk.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, c[0], c[1]);
+            int y = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, c[0], c[1]);
             // The ground must stand above the water line (sea level 63 fills water up to y 62)
             if (y < level.getMinBuildHeight() || y < level.getSeaLevel()) continue;
             ground.set((chunkX << 4) + c[0], y, (chunkZ << 4) + c[1]);
-            net.minecraft.world.level.block.state.BlockState state = level.getBlockState(ground);
-            if (!state.getFluidState().isEmpty() || state.is(net.minecraft.tags.BlockTags.LEAVES)) continue;
-            if (!net.minecraft.world.level.block.Block.isFaceFull(state.getCollisionShape(level, ground), net.minecraft.core.Direction.UP)) {
+            BlockState state = level.getBlockState(ground);
+            if (!state.getFluidState().isEmpty() || state.is(BlockTags.LEAVES) || state.is(NatalisTags.NOT_SPAWN_GROUND)) continue;
+            VoxelShape shape = state.getCollisionShape(level, ground);
+            if (!Block.isFaceFull(shape, Direction.UP)) {
                 // A thin layer (snow, a carpet of leaves) on solid ground is fine to stand on
-                net.minecraft.world.phys.shapes.VoxelShape shape = state.getCollisionShape(level, ground);
                 BlockPos below = ground.below();
-                net.minecraft.world.level.block.state.BlockState under = level.getBlockState(below);
-                boolean thin = !shape.isEmpty() && shape.max(net.minecraft.core.Direction.Axis.Y) <= 0.5;
-                if (!thin || !under.getFluidState().isEmpty()
-                    || !net.minecraft.world.level.block.Block.isFaceFull(under.getCollisionShape(level, below), net.minecraft.core.Direction.UP)) continue;
+                BlockState under = level.getBlockState(below);
+                boolean thin = !shape.isEmpty() && shape.max(Direction.Axis.Y) <= 0.5;
+                if (!thin || !under.getFluidState().isEmpty() || under.is(NatalisTags.NOT_SPAWN_GROUND)
+                    || !Block.isFaceFull(under.getCollisionShape(level, below), Direction.UP)) continue;
             }
             if (!clear(level, ground.above()) || !clear(level, ground.above(2))) continue;
             return ground.above().immutable();
@@ -296,7 +336,7 @@ public final class SpawnSearch {
     }
 
     private static boolean clear(ServerLevel level, BlockPos pos) {
-        net.minecraft.world.level.block.state.BlockState s = level.getBlockState(pos);
+        BlockState s = level.getBlockState(pos);
         return s.getFluidState().isEmpty() && s.getCollisionShape(level, pos).isEmpty();
     }
 }

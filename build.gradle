@@ -18,7 +18,7 @@ sourceSets {
 }
 
 repositories {
-    // TerraFirmaCraft, Patchouli and (dev only) Cold Sweat
+    // TerraFirmaCraft, Patchouli, KubeJS and Rhino (optional, compile-only) and (dev only) Cold Sweat
     exclusiveContent {
         forRepository { maven { name = 'Modrinth'; url = 'https://api.modrinth.com/maven' } }
         filter { includeGroup 'maven.modrinth' }
@@ -29,6 +29,14 @@ dependencies {
     // TerraFirmaCraft: required. The spawn search reads its climate and biome layers.
     implementation "maven.modrinth:terrafirmacraft:${tfc_version}"
     runtimeOnly "maven.modrinth:patchouli:${patchouli_version}"
+    // KubeJS: optional. Only the plugin in compat/kubejs uses it, and KubeJS loads that plugin itself.
+    compileOnly "maven.modrinth:kubejs:${kubejs_version}"
+    compileOnly "maven.modrinth:rhino:${rhino_version}"
+    // Dev runs with KubeJS: gradlew runClient -PwithKubeJS
+    if (project.hasProperty('withKubeJS')) {
+        runtimeOnly "maven.modrinth:kubejs:${kubejs_version}"
+        runtimeOnly "maven.modrinth:rhino:${rhino_version}"
+    }
     // Cold Sweat and its TFC bridge in the dev runs, for the night survival check (-PnoColdSweat leaves them out)
     if (!project.hasProperty('noColdSweat')) {
         runtimeOnly "maven.modrinth:cold-sweat:${coldsweat_version}"
