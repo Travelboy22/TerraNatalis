@@ -1,0 +1,68 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.149'
+}
+
+version = "${mod_version}+${minecraft_version}"
+group = 'dev.travelboy.terranatalis'
+base.archivesName = mod_id
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+sourceSets {
+    // Dev-only GameTests (runGameTestServer); never part of the mod jar.
+    gametest {
+        compileClasspath += main.compileClasspath + main.output
+        runtimeClasspath += main.runtimeClasspath + main.output
+    }
+}
+
+repositories {
+    // TerraFirmaCraft, Patchouli and (dev only) Cold Sweat
+    exclusiveContent {
+        forRepository { maven { name = 'Modrinth'; url = 'https://api.modrinth.com/maven' } }
+        filter { includeGroup 'maven.modrinth' }
+    }
+}
+
+dependencies {
+    // TerraFirmaCraft: required. The spawn search reads its climate and biome layers.
+    implementation "maven.modrinth:terrafirmacraft:${tfc_version}"
+    runtimeOnly "maven.modrinth:patchouli:${patchouli_version}"
+    // Cold Sweat and its TFC bridge in the dev runs, for the night survival check (-PnoColdSweat leaves them out)
+    if (!project.hasProperty('noColdSweat')) {
+        runtimeOnly "maven.modrinth:cold-sweat:${coldsweat_version}"
+        runtimeOnly "maven.modrinth:tfc-cold-sweat:${tfc_coldsweat_version}"
+    }
+}
+
+neoForge {
+    version = project.neo_version
+    addModdingDependenciesTo sourceSets.gametest
+
+    runs {
+        client { client() }
+        server { server(); programArgument '--nogui'; gameDirectory = project.file('run-server') }
+        gameTestServer {
+            type = 'gameTestServer'
+            sourceSet = sourceSets.gametest
+            systemProperty 'neoforge.enabledGameTestNamespaces', 'terranatalis'
+        }
+        configureEach { logLevel = org.slf4j.event.Level.INFO }
+    }
+
+    mods {
+        "${mod_id}" {
+            sourceSet sourceSets.main
+            sourceSet sourceSets.gametest
+        }
+    }
+}
+
+tasks.named('processResources', ProcessResources).configure {
+    def props = [mod_version: mod_version]
+    inputs.properties props
+    filesMatching('META-INF/neoforge.mods.toml') { expand props }
+}
+
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
