@@ -1,4 +1,10 @@
-# Terra Natalis 1.0.1 for 1.21.1 and 1.20.1
+# Terra Natalis 1.0.2 for 1.21.1 and 1.20.1
+
+## 1.0.2
+
+- `/terranatalis info` and `/terranatalis climate` now say how many of the 16 land check points are land, and call a spot "mainland", "coastal land" or "mostly sea around". Before, a spot a few blocks from the chosen candidate could fall just under the 75% line near a coast and be reported as "island or coast", which read like the island bug had come back. The search itself is unchanged.
+
+## 1.0.1
 
 A fix for bad starting spots. A temperate start could put you on a volcano on a small island. Spawns are now always on gentle, open land, never on islands, and the search prefers plains, river valleys and rolling hills near a river or the coast.
 
