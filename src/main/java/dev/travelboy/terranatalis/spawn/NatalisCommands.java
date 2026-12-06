@@ -83,9 +83,14 @@ public final class NatalisCommands {
         var landform = search.landformAt(pos.getX(), pos.getZ());
         String id = landform.unwrapKey().map(k -> k.location().toString()).orElse("?");
         int score = search.score(pos.getX(), pos.getZ(), landform, config);
+        // The same test as the search: at least min_land_fraction of 16 points within land_check_radius are land.
+        // A spot a few blocks from the chosen candidate can land just under the line near a coast, so say "coastal"
+        // with the count rather than calling it an island.
+        int land = search.landPoints(pos.getX(), pos.getZ(), config);
+        String kind = search.onMainland(pos.getX(), pos.getZ(), config) ? "mainland" : land * 2 >= SpawnSearch.LAND_POINTS ? "coastal" : "sea";
         src.sendSuccess(() -> Component.translatable("terranatalis.command.landform", id, score,
-            search.onMainland(pos.getX(), pos.getZ(), config) ? Component.translatable("terranatalis.command.landform.mainland")
-                : Component.translatable("terranatalis.command.landform.island")).withStyle(ChatFormatting.GRAY), false);
+            Component.translatable("terranatalis.command.landform." + kind), land, SpawnSearch.LAND_POINTS, config.landCheckRadius())
+            .withStyle(ChatFormatting.GRAY), false);
     }
 
     private static int options(CommandContext<CommandSourceStack> ctx) {

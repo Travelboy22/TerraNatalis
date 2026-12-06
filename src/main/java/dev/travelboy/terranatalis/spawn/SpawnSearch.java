@@ -144,18 +144,26 @@ public final class SpawnSearch {
      * {@code land_check_radius}), at least {@code min_land_fraction} must not be sea. Keeps spawns off small islands.
      */
     public boolean onMainland(int x, int z, NatalisConfig config) {
+        if (config.landCheckRadius() <= 0 || config.minLandFraction() <= 0) return true;
+        return landPoints(x, z, config) >= Math.ceil(LAND_POINTS * config.minLandFraction());
+    }
+
+    /** The number of land check points. */
+    public static final int LAND_POINTS = 16;
+
+    /** How many of the 16 land check points around the column are land (16 when the check is off). */
+    public int landPoints(int x, int z, NatalisConfig config) {
         int r = config.landCheckRadius();
-        if (r <= 0 || config.minLandFraction() <= 0) return true;
-        int land = 0, total = 0;
+        if (r <= 0) return LAND_POINTS;
+        int land = 0;
         for (int ring = 1; ring <= 2; ring++) {
             int d = r * ring / 2;
             for (int i = 0; i < 8; i++) {
                 double a = Math.PI / 4 * i;
-                total++;
                 if (!seaAt(x + (int) Math.round(Math.cos(a) * d), z + (int) Math.round(Math.sin(a) * d))) land++;
             }
         }
-        return land >= Math.ceil(total * config.minLandFraction());
+        return land;
     }
 
     /**
