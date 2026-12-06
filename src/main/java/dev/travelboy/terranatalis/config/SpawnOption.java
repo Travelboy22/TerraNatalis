@@ -37,12 +37,13 @@ import net.minecraft.network.chat.MutableComponent;
  * @param edgeMargin        the climate must also fit this many blocks away in each direction
  * @param biomes            biome ids or {@code #tags} the final spot must be in; empty means any spawnable land
  * @param excludeBiomes     biome ids or {@code #tags} the final spot must not be in
+ * @param landforms         TFC landforms (biome ids or {@code #tags}) the search may use; empty means the global list
  */
 public record SpawnOption(String id, Mode mode, @Nullable String name, @Nullable String climate, @Nullable String description,
                           String difficulty, float minTemp, float maxTemp, float minRain, float maxRain,
                           @Nullable Integer centerX, @Nullable Integer centerZ, @Nullable Integer searchRadius,
                           @Nullable Integer minHeightAboveSea, @Nullable Integer maxHeightAboveSea, @Nullable Integer edgeMargin,
-                          List<String> biomes, List<String> excludeBiomes) {
+                          List<String> biomes, List<String> excludeBiomes, List<String> landforms) {
 
     /** The open range used when an option has no temperature or rainfall limits. */
     public static final float OPEN_MIN = -1000f, OPEN_MAX = 1000f;
@@ -50,6 +51,7 @@ public record SpawnOption(String id, Mode mode, @Nullable String name, @Nullable
     public SpawnOption {
         biomes = List.copyOf(biomes);
         excludeBiomes = List.copyOf(excludeBiomes);
+        landforms = List.copyOf(landforms);
     }
 
     public enum Mode {
@@ -71,13 +73,13 @@ public record SpawnOption(String id, Mode mode, @Nullable String name, @Nullable
     /** A climate option with only the required fields (used for the built-in defaults). */
     public static SpawnOption climate(String id, String difficulty, float tMin, float tMax, float rMin, float rMax) {
         return new SpawnOption(id, Mode.CLIMATE, null, null, null, difficulty, tMin, tMax, rMin, rMax,
-            null, null, null, null, null, null, List.of(), List.of());
+            null, null, null, null, null, null, List.of(), List.of(), List.of());
     }
 
     /** An option that leaves the spawn to TerraFirmaCraft (Fortuna). */
     public static SpawnOption tfcDefault(String id) {
         return new SpawnOption(id, Mode.TFC_DEFAULT, null, null, null, "varies", OPEN_MIN, OPEN_MAX, OPEN_MIN, OPEN_MAX,
-            null, null, null, null, null, null, List.of(), List.of());
+            null, null, null, null, null, null, List.of(), List.of(), List.of());
     }
 
     public boolean usesClimate() {
@@ -110,7 +112,7 @@ public record SpawnOption(String id, Mode mode, @Nullable String name, @Nullable
             t[0], t[1], r[0], r[1],
             integer(o, "center_x"), integer(o, "center_z"), integer(o, "search_radius"),
             integer(o, "min_height_above_sea"), integer(o, "max_height_above_sea"), integer(o, "edge_margin"),
-            strings(o, "biomes"), strings(o, "exclude_biomes"));
+            strings(o, "biomes"), strings(o, "exclude_biomes"), strings(o, "landforms"));
     }
 
     /** Writes the entry back; optional fields are left out when unset. */
@@ -134,6 +136,7 @@ public record SpawnOption(String id, Mode mode, @Nullable String name, @Nullable
         if (edgeMargin != null) e.addProperty("edge_margin", edgeMargin);
         if (!biomes.isEmpty()) e.add("biomes", array(biomes));
         if (!excludeBiomes.isEmpty()) e.add("exclude_biomes", array(excludeBiomes));
+        if (!landforms.isEmpty()) e.add("landforms", array(landforms));
         return e;
     }
 

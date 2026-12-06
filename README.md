@@ -47,6 +47,14 @@ The spawn is chosen once. An existing world is never moved, and `/spawnpoint`, b
   reads TerraFirmaCraft's own world generation layers: the biome layer (is this land TFC would spawn a player on, so
   no ocean, lake, mountain or shore), the region climate model (yearly average temperature and rainfall) and the height
   noise (roughly how high the ground is). No chunks are generated, so tens of thousands of samples take a few seconds.
+- **Friendly land only.** TerraFirmaCraft's own "spawnable" rule still allows volcanoes, mountains, canyons,
+  plateaus and ice sheets. Terra Natalis only uses gentle landforms: plains, lowlands, hills, rolling hills, river
+  valleys, flat karst land, dunes for deserts and flat glacial ground for polar starts (the tag
+  `#terranatalis:spawn_landforms`). The landform must fit at the spot and 96 blocks around it, so the spawn is not
+  at the foot of a volcano either.
+- **Not on an island.** Most of the ground within 512 blocks must be land, so the spawn is never on a small island.
+- **The best spot, not just the nearest.** The search gathers up to 12 matches and tries the best first: plains,
+  lowlands, river valleys and rolling hills first, then spots with a river nearby, then spots near the coast.
 - **Temperature at height.** The temperature that counts is the yearly average at the spawn's height. TFC makes
   high ground colder (about 1.6 °C per 10 blocks), so the search checks the temperature where you will stand, and
   ground more than 48 blocks above sea level is skipped: a cold start is a cold land, not a cold hilltop.
@@ -66,7 +74,7 @@ settings (spawn center and distance).
 | Command | What it does |
 |---|---|
 | `/terranatalis info` | The option this world was created with, how the spawn was placed and its climate. |
-| `/terranatalis climate` | Yearly average and current temperature and rainfall where you stand. |
+| `/terranatalis climate` | Yearly average and current temperature and rainfall where you stand, the landform, its score and whether it is mainland. |
 | `/terranatalis options` | The options in effect (after config and scripts) and their ranges. |
 | `/terranatalis find <option>` | Runs the climate search in this world (no chunks generated) and prints the first column that fits, with a click-to-teleport command. Handy for tuning ranges. |
 
@@ -92,6 +100,13 @@ Global settings:
 | `max_height_above_sea` | `48` | Highest ground allowed, in blocks above sea level. |
 | `max_water_columns` | `51` | A chunk with more water columns than this (of 256) is not used for the spawn. |
 | `reject_radius` | `384` | Candidates this close to one that failed on real terrain are skipped. |
+| `landforms` | `["#terranatalis:spawn_landforms"]` | TFC landforms (biome ids or `#tags`) a spawn may be on. |
+| `preferred_landforms` | `["#terranatalis:preferred_spawn_landforms"]` | Landforms tried first among the matches. |
+| `candidate_pool` | `12` | Climate matches gathered (at least 256 blocks apart) before the best are tried. |
+| `pool_window` | `2048` | The pool only takes matches this many blocks beyond the first one, so rare climates stay fast. |
+| `land_check_radius` | `512` | Most ground within this radius must be land (16 points at half and full radius). 0 turns it off. |
+| `min_land_fraction` | `0.75` | Share of those points that must be land. |
+| `water_bonus_radius` | `128` | A river within this distance, or the coast within twice it, makes a spot preferred. |
 
 Each entry of `options`:
 
@@ -105,7 +120,7 @@ Each entry of `options`:
 | `enabled` | no | `false` keeps the entry in the file but leaves it off the button. |
 | `name`, `climate`, `description` | no | Literal text instead of the lang keys `terranatalis.option.<id>`, `.climate` and `.tooltip`. |
 | `center_x`, `center_z` | no | Where the search starts, instead of the world preset's spawn center. |
-| `search_radius`, `edge_margin`, `min_height_above_sea`, `max_height_above_sea` | no | Per option values of the global settings. |
+| `search_radius`, `edge_margin`, `min_height_above_sea`, `max_height_above_sea`, `landforms` | no | Per option values of the global settings. |
 | `biomes` | no | Biome ids or `#tags` the final spot must be in, for example `["#tfc:is_forest"]` or `["tfc:plains"]`. |
 | `exclude_biomes` | no | Biome ids or `#tags` the final spot must not be in. |
 
@@ -139,10 +154,13 @@ with a resource pack (`terranatalis.option.<id>`, `.climate`, `.tooltip`) or wit
 
 | Tag | Default | Meaning |
 |---|---|---|
+| `#terranatalis:spawn_landforms` (biome) | plains, hills, lowlands, rolling hills, river valley, salt flats, dunes, flat karst land, drumlins, patterned ground and similar | The landforms a spawn may be on (the default of `landforms`). |
+| `#terranatalis:preferred_spawn_landforms` (biome) | plains, lowlands, river valley, rolling hills, karst plains | Landforms tried first. |
 | `#terranatalis:not_spawn_biomes` (biome) | empty | No spawn is ever placed in these biomes, for every option. |
 | `#terranatalis:not_spawn_ground` (block) | leaves, ice, sea ice, magma, powder snow | A player is never spawned standing on these blocks. |
 
-Files: `data/terranatalis/tags/worldgen/biome/not_spawn_biomes.json` and
+Entries for landforms that only exist on one TFC version are optional, so the same tags work on both. Files:
+`data/terranatalis/tags/worldgen/biome/spawn_landforms.json`, `preferred_spawn_landforms.json`, `not_spawn_biomes.json` and
 `data/terranatalis/tags/block/not_spawn_ground.json` (`tags/blocks/` on 1.20.1).
 
 ### KubeJS (optional)
@@ -235,6 +253,18 @@ context objects in the `api` package.
   `/terranatalis climate` always use the average at your height, on both versions.
 
 ## Tested
+
+1.0.1, TerraFormaRoma world preset, every spawn checked with `/terranatalis info` (landform at the spawn):
+
+| Option | Seed 12345 | Seed 777 | Seed 2026 |
+|---|---|---|---|
+| Latium | rolling hills, river near | river valley | river valley |
+| Aethiopia | plains (search only) | river valley | river valley |
+| Aegyptus | plains (search only) | rolling hills | plains |
+| Germania | plains (search only) | river valley | rolling hills |
+| Thule | river valley (search only) | river valley | river valley |
+
+All on the mainland, searches 1 to 6 seconds. A further random Latium world spawned in a grassy river valley.
 
 1.0.0, in dev clients:
 

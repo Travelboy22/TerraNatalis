@@ -76,6 +76,8 @@ public class NatalisGameTests {
         // The temperate start's yearly average stays well inside Cold Sweat's habitable range
         h.assertTrue(def.minTemp() > COLD_SWEAT_MIN_C && def.maxTemp() < COLD_SWEAT_MAX_C, "latium inside Cold Sweat's range");
         h.assertTrue(c.find("fortuna").map(o -> !o.usesClimate()).orElse(false), "fortuna leaves the spawn to TFC");
+        h.assertTrue(c.landforms(def).equals(java.util.List.of("#terranatalis:spawn_landforms")), "landforms default to the tag");
+        h.assertTrue(c.minLandFraction() > 0.5f && c.landCheckRadius() > 0, "island check on by default");
         h.succeed();
     }
 
@@ -114,7 +116,7 @@ public class NatalisGameTests {
     public static void optionalKeysParse(GameTestHelper h) {
         String json = """
             { "show_button": false, "max_water_columns": 999, "options": [
-                { "id": "a", "biomes": ["tfc:plains", "#minecraft:is_forest"], "exclude_biomes": "tfc:lowlands",
+                { "id": "a", "biomes": ["tfc:plains", "#minecraft:is_forest"], "exclude_biomes": "tfc:lowlands", "landforms": ["tfc:plains"],
                   "edge_margin": 0, "min_height_above_sea": 5, "max_height_above_sea": 20 },
                 { "id": "off", "enabled": false },
                 { "id": "a", "difficulty": "easy" } ] }""";
@@ -125,6 +127,7 @@ public class NatalisGameTests {
         h.assertTrue(a.biomes().size() == 2 && a.excludeBiomes().equals(java.util.List.of("tfc:lowlands")), "biome lists, single string accepted");
         h.assertTrue(c.edgeMargin(a) == 0 && c.minHeightAboveSea(a) == 5 && c.maxHeightAboveSea(a) == 20, "per option overrides");
         h.assertTrue(c.find("off").isEmpty(), "disabled option skipped");
+        h.assertTrue(c.landforms(a).equals(java.util.List.of("tfc:plains")), "per option landforms");
         h.assertTrue(c.options().size() == 1 && a.difficulty().equals("normal"), "duplicate id: first one wins");
         NatalisConfig back = NatalisConfig.fromJson(JsonParser.parseString(c.toJson().toString()).getAsJsonObject());
         h.assertTrue(back.equals(c), "optional keys survive a JSON round trip");

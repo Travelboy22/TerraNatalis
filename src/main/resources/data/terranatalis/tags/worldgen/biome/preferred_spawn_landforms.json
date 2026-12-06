@@ -1,0 +1,41 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "tfc:plains",
+      "required": false
+    },
+    {
+      "id": "tfc:lowlands",
+      "required": false
+    },
+    {
+      "id": "tfc:river_valley",
+      "required": false
+    },
+    {
+      "id": "tfc:rolling_hills",
+      "required": false
+    },
+    {
+      "id": "tfc:tower_karst_plains",
+      "required": false
+    },
+    {
+      "id": "tfc:burren_plains",
+      "required": false
+    },
+    {
+      "id": "tfc:shilin_plains",
+      "required": false
+    },
+    {
+      "id": "tfc:doline_plains",
+      "required": false
+    },
+    {
+      "id": "tfc:cenote_plains",
+      "required": false
+    }
+  ]
+}
