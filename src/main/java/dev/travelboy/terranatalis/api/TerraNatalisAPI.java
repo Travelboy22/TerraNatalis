@@ -65,7 +65,8 @@ public final class TerraNatalisAPI {
     }
 
     /**
-     * The first column that fits an option's climate, searching outward from its center, at its estimated height.
+     * The best column that fits an option's climate and landform rules (the first pool of matches, ranked by landform,
+     * river and coast), at its estimated height.
      * Only the climate search runs (no chunks are generated), like {@code /terranatalis find}. Null if nothing fits.
      */
     @Nullable
@@ -73,7 +74,7 @@ public final class TerraNatalisAPI {
         NatalisConfig config = NatalisConfig.load();
         SpawnOption option = config.find(optionId).orElse(null);
         if (option == null || !option.usesClimate()) return null;
-        return SpawnSearch.of(level).map(s -> s.walker(level, option, config).next())
+        return SpawnSearch.of(level).map(s -> s.bestCandidate(level, option, config))
             .map(c -> new BlockPos(c.x(), c.estimatedY(), c.z())).orElse(null);
     }
 

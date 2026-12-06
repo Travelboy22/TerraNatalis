@@ -54,6 +54,7 @@ public final class NatalisCommands {
             BlockPos p = d.pos;
             ctx.getSource().sendSuccess(() -> Component.translatable("terranatalis.command.info.spawn",
                 coords(p.getX(), p.getY(), p.getZ()), fmt(d.averageTemp), fmt0(d.rainfall)), false);
+            sendLandform(ctx.getSource(), overworld, p);
         }
         return 1;
     }
@@ -67,7 +68,21 @@ public final class NatalisCommands {
         float rain = Climate.getAverageRainfall(level, pos);
         src.sendSuccess(() -> Component.translatable("terranatalis.command.climate",
             coords(pos.getX(), pos.getY(), pos.getZ()), fmt(avg), fmt(now), fmt0(rain)), false);
+        sendLandform(src, level, pos);
         return 1;
+    }
+
+    /** "Landform: tfc:plains (preferred), river nearby, coast nearby", for TFC worlds. */
+    private static void sendLandform(CommandSourceStack src, ServerLevel level, BlockPos pos) {
+        SpawnSearch search = SpawnSearch.of(level).orElse(null);
+        if (search == null) return;
+        NatalisConfig config = NatalisConfig.load();
+        var landform = search.landformAt(pos.getX(), pos.getZ());
+        String id = landform.unwrapKey().map(k -> k.location().toString()).orElse("?");
+        int score = search.score(pos.getX(), pos.getZ(), landform, config);
+        src.sendSuccess(() -> Component.translatable("terranatalis.command.landform", id, score,
+            search.onMainland(pos.getX(), pos.getZ(), config) ? Component.translatable("terranatalis.command.landform.mainland")
+                : Component.translatable("terranatalis.command.landform.island")).withStyle(ChatFormatting.GRAY), false);
     }
 
     private static int options(CommandContext<CommandSourceStack> ctx) {
@@ -104,14 +119,15 @@ public final class NatalisCommands {
         }
         long start = System.nanoTime();
         SpawnSearch.Walker walker = search.walker(level, option, config);
-        SpawnSearch.Candidate c = walker.next();
+        java.util.List<SpawnSearch.Candidate> pool = search.nextPool(walker, config, java.util.List.of());
+        SpawnSearch.Candidate c = pool.isEmpty() ? null : pool.get(0);
         long ms = (System.nanoTime() - start) / 1_000_000L;
         if (c == null) {
             src.sendFailure(Component.translatable("terranatalis.command.find.none", option.displayName(), walker.samples(), ms));
             return 0;
         }
         src.sendSuccess(() -> Component.translatable("terranatalis.command.find.found", option.displayName(),
-            coords(c.x(), c.estimatedY(), c.z()), fmt(c.averageTemp()), fmt0(c.climate().rainfall()), c.samples(), ms), false);
+            coords(c.x(), c.estimatedY(), c.z()), c.landform(), c.score(), fmt(c.averageTemp()), fmt0(c.climate().rainfall()), c.samples(), ms), false);
         return 1;
     }
 
